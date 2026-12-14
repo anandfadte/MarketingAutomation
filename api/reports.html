@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weekly Client Reports — {{APP_NAME}}</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #121a30;
+      --border: #233055;
+      --text: #e6ecff;
+      --muted: #94a3c8;
+      --accent: #4f8cff;
+      --live: #10b981;
+      --demo: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      background: #0f162b;
+    }
+    .brand-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .brand-row h1 { margin: 0; font-size: 18px; }
+    .switcher-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #0b1020;
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 6px 10px;
+    }
+    .switcher-wrap label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #93c5fd;
+      font-weight: 700;
+    }
+    select, input {
+      background: #0b1020;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    header select { width: auto; padding: 6px 10px; }
+    .nav-links { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .nav-links a {
+      color: var(--text);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #17213d;
+    }
+    main { max-width: 1200px; margin: 0 auto; padding: 24px 28px 56px; }
+    .controls-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .controls-left { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+    .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-secondary { background: #1e2a4a; color: var(--text); border: 1px solid var(--border); }
+    .btn-live { background: var(--live); color: #052e1e; }
+    .share-bar {
+      display: none;
+      background: #0d1427;
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      font-size: 13px;
+    }
+    .share-bar code { color: #93c5fd; word-break: break-all; }
+    iframe.report-frame {
+      width: 100%;
+      min-height: 920px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: #0b1020;
+    }
+    .email-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 18, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+      padding: 16px;
+    }
+    .modal-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      width: 100%;
+      max-width: 440px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1a2442;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+      z-index: 70;
+    }
+    @media print {
+      header, .controls-card, .share-bar, .toast { display: none !important; }
+      main { padding: 0; max-width: 100%; }
+      iframe.report-frame { border: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand-row">
+      <h1>{{APP_NAME}} &middot; Weekly Client Reports</h1>
+      <div class="switcher-wrap">
+        <label for="customer-switcher">Customer</label>
+        <select id="customer-switcher" onchange="onSwitchCustomer(this.value)"></select>
+      </div>
+    </div>
+    <div class="nav-links">
+      <a id="dashboard-link" href="/">&larr; Dashboard</a>
+      <a id="settings-link" href="/settings">Customer Settings</a>
+      <a id="history-link" href="/history">History &amp; Audit Log</a>
+      <a href="/auth/logout">Sign Out</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="controls-card">
+      <div class="controls-left">
+        <div class="field">
+          <label for="r-start">From Date</label>
+          <input id="r-start" type="date" />
+        </div>
+        <div class="field">
+          <label for="r-end">To Date</label>
+          <input id="r-end" type="date" />
+        </div>
+        <button class="btn-secondary" onclick="setQuickDays(7)">Last 7 Days</button>
+        <button class="btn-secondary" onclick="setQuickDays(14)">Last 14 Days</button>
+        <button class="btn-primary" onclick="loadReportPreview()">Refresh Report</button>
+      </div>
+      <div class="actions">
+        <button class="btn-live" onclick="downloadPdf()">Download as PDF</button>
+        <button class="btn-secondary" onclick="openStandalone()">Open White-Label Page</button>
+        <button class="btn-secondary" onclick="createShareLink()">Copy Shareable Link</button>
+        <button id="email-btn" class="btn-secondary" onclick="openEmailModal()">Send by Email</button>
+      </div>
+    </div>
+
+    <div id="share-bar" class="share-bar" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span style="color:var(--text-secondary);font-size:12px;">🔗 Shareable link (valid 7 days):</span>
+      <code id="share-url-text" style="flex:1;min-width:200px;color:#93c5fd;word-break:break-all;font-size:12px;"></code>
+      <button class="btn-secondary" style="font-size:12px;padding:5px 12px;" onclick="copyShareUrl()">Copy</button>
+      <a id="share-url-open" href="#" target="_blank" class="btn-secondary" style="font-size:12px;padding:5px 12px;text-decoration:none;">Open ↗</a>
+    </div>
+
+    <iframe id="report-frame" class="report-frame" title="Client Report Preview"></iframe>
+  </main>
+
+  <div id="email-modal" class="email-modal">
+    <div class="modal-box">
+      <h2 style="margin:0 0 8px;font-size:18px;">Send Weekly Report by Email</h2>
+      <p id="email-status-note" style="margin:0 0 14px;font-size:13px;color:var(--muted);"></p>
+      <form onsubmit="sendEmail(event)">
+        <div class="field" style="margin-bottom:14px;">
+          <label for="email-to">Recipient Email</label>
+          <input id="email-to" type="email" required style="width:100%;" placeholder="client@example.com" />
+        </div>
+        <div class="actions" style="justify-content:flex-end;">
+          <button type="button" class="btn-secondary" onclick="closeEmailModal()">Close</button>
+          <button id="email-send-submit" type="submit" class="btn-primary">Send Report</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let customers = [];
+    let emailConfigured = false;
+    let activeCustomerId = getInitialCustomerId();
+
+    function getInitialCustomerId() {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = parseInt(params.get('customer_id') || '', 10);
+      if (fromUrl > 0) return fromUrl;
+      const fromStorage = parseInt(localStorage.getItem('selectedCustomerId') || '', 10);
+      return fromStorage > 0 ? fromStorage : 1;
+    }
+
+    function setActiveCustomerId(id) {
+      activeCustomerId = parseInt(id, 10);
+      localStorage.setItem('selectedCustomerId', String(activeCustomerId));
+      document.getElementById('dashboard-link').href = `/?customer_id=${activeCustomerId}`;
+      document.getElementById('settings-link').href = `/settings?customer_id=${activeCustomerId}`;
+      document.getElementById('history-link').href = `/history?customer_id=${activeCustomerId}`;
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 3500);
+    }
+
+    function setQuickDays(days) {
+      const end = new Date();
+      const start = new Date();
+      start.setDate(end.getDate() - (days - 1));
+      document.getElementById('r-end').value = end.toISOString().slice(0, 10);
+      document.getElementById('r-start').value = start.toISOString().slice(0, 10);
+      loadReportPreview();
+    }
+
+    async function loadCustomers() {
+      customers = await fetch('/customers').then(r => r.json());
+      if (customers.length && !customers.some(c => c.id === activeCustomerId)) {
+        activeCustomerId = customers[0].id;
+      }
+      setActiveCustomerId(activeCustomerId);
+      document.getElementById('customer-switcher').innerHTML = customers.map(c =>
+        `<option value="${c.id}" ${c.id === activeCustomerId ? 'selected' : ''}>${c.name} (${c.status})</option>`
+      ).join('');
+    }
+
+    async function onSwitchCustomer(id) {
+      setActiveCustomerId(id);
+      document.getElementById('share-bar').style.display = 'none';
+      await loadReportPreview();
+    }
+
+    function reportQuery() {
+      const sd = document.getElementById('r-start').value;
+      const ed = document.getElementById('r-end').value;
+      return `customer_id=${activeCustomerId}&start_date=${encodeURIComponent(sd)}&end_date=${encodeURIComponent(ed)}`;
+    }
+
+    async function loadReportPreview() {
+      const q = reportQuery();
+      document.getElementById('report-frame').src = `/reports/client?${q}`;
+      const sd = document.getElementById('r-start').value;
+      const ed = document.getElementById('r-end').value;
+      const json = await fetch(`/customers/${activeCustomerId}/report?start_date=${encodeURIComponent(sd)}&end_date=${encodeURIComponent(ed)}`).then(r => r.json());
+      emailConfigured = Boolean(json.email_configured);
+      const emailBtn = document.getElementById('email-btn');
+      emailBtn.title = emailConfigured ? 'Send via configured SMTP' : 'SMTP not configured — use Shareable Link or PDF';
+    }
+
+    function openStandalone() {
+      window.open(`/reports/client?${reportQuery()}`, '_blank');
+    }
+
+    function downloadPdf() {
+      const frame = document.getElementById('report-frame');
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      }
+    }
+
+    async function createShareLink() {
+      const sd = document.getElementById('r-start').value;
+      const ed = document.getElementById('r-end').value;
+      const res = await fetch(`/customers/${activeCustomerId}/report/share-link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ start_date: sd, end_date: ed }),
+      });
+      const data = await res.json();
+      const fullUrl = window.location.origin + data.share_url;
+      document.getElementById('share-url-text').textContent = fullUrl;
+      document.getElementById('share-url-open').href = fullUrl;
+      document.getElementById('share-bar').style.display = 'flex';
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(fullUrl).catch(() => {});
+        showToast('Link copied to clipboard!');
+      } else {
+        showToast('Link generated — copy from the bar below.');
+      }
+    }
+
+    async function copyShareUrl() {
+      const url = document.getElementById('share-url-text').textContent;
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url).catch(() => {});
+        showToast('Copied!');
+      }
+    }
+
+    function openEmailModal() {
+      const note = document.getElementById('email-status-note');
+      const submit = document.getElementById('email-send-submit');
+      if (emailConfigured) {
+        note.textContent = 'SMTP is configured. Enter the recipient email address below.';
+        submit.disabled = false;
+      } else {
+        note.textContent = 'Email (SMTP) is not configured in .env yet — use "Copy Shareable Link" or "Download as PDF" instead.';
+        submit.disabled = true;
+      }
+      document.getElementById('email-modal').style.display = 'flex';
+    }
+
+    function closeEmailModal() {
+      document.getElementById('email-modal').style.display = 'none';
+    }
+
+    async function sendEmail(e) {
+      e.preventDefault();
+      const to_email = document.getElementById('email-to').value.trim();
+      const sd = document.getElementById('r-start').value;
+      const ed = document.getElementById('r-end').value;
+      const res = await fetch(`/customers/${activeCustomerId}/report/send-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to_email, start_date: sd, end_date: ed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || 'Failed to send email');
+        return;
+      }
+      closeEmailModal();
+      showToast(`Weekly report sent to ${to_email}`);
+    }
+
+    (async function init() {
+      await loadCustomers();
+      const params = new URLSearchParams(window.location.search);
+      const sd = params.get('start_date');
+      const ed = params.get('end_date');
+      if (sd && ed) {
+        document.getElementById('r-start').value = sd;
+        document.getElementById('r-end').value = ed;
+        await loadReportPreview();
+      } else {
+        setQuickDays(7);
+      }
+    })();
+  </script>
+</body>
+</html>

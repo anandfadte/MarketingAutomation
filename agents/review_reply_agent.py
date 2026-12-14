@@ -1,0 +1,288 @@
+"""Review reply agent — drafts AI replies to unanswered reviews, sends for Telegram approval."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+from db.database import get_db
+from db.models import CustomerIntegration, ReviewReplyProposal
+
+logger = logging.getLogger(__name__)
+
+_REPLY_SYSTEM = (
+    "You are a professional customer success manager writing replies to online reviews on behalf of a business. "
+    "Keep replies warm, professional, and concise (2-4 sentences). "
+    "Acknowledge the customer's experience, apologise where warranted for low ratings, and invite them to reach out privately. "
+    "Never be defensive. Use the customer's first name if available. "
+    "Return only the reply text — no preamble, no quotes, no labels."
+)
+
+
+def _draft_reply(review: dict[str, Any], customer_name: str) -> str | None:
+    """Use the configured LLM to draft a reply. Returns None on failure."""
+    try:
+        from core.llm import generate_structured_text
+        rating = review.get("rating", 0)
+        author = review.get("author", "the customer")
+        text = review.get("comment") or review.get("review_text") or ""
+        prompt = (
+            f"Business name: {customer_name}\n"
+            f"Platform: {review.get('platform', 'review site')}\n"
+            f"Reviewer: {author}\n"
+            f"Rating: {rating}/5\n"
+            f"Review text: {text[:800]}\n\n"
+            "Write a professional reply to this review."
+        )
+        result = generate_structured_text(
+            system_prompt=_REPLY_SYSTEM,
+            user_prompt=prompt,
+            output_schema={"type": "object", "properties": {"reply": {"type": "string"}}, "required": ["reply"]},
+        )
+        if result and "reply" in result:
+            return result["reply"].strip()
+    except Exception as exc:
+        logger.warning("LLM draft failed: %s", exc)
+    return None
+
+
+def _already_proposed(review_id: str, platform: str, customer_id: int, db) -> bool:
+    """Return True if we've already created a proposal for this review."""
+    return db.query(ReviewReplyProposal).filter_by(
+        customer_id=customer_id,
+        review_id=review_id,
+        platform=platform,
+    ).filter(ReviewReplyProposal.status.in_(["pending", "approved", "posted"])).first() is not None
+
+
+def _send_telegram_draft(customer_name: str, proposal: ReviewReplyProposal) -> int | None:
+    """Send the draft reply to Telegram for approval. Returns the Telegram message_id."""
+    try:
+        from connectors.telegram import TelegramApprovalConnector
+        tg = TelegramApprovalConnector()
+        if not tg.bot_token or not tg.chat_id:
+            return None
+
+        stars = "★" * proposal.review_rating + "☆" * (5 - proposal.review_rating)
+        msg = (
+            f"📝 *Review Reply Draft* — {customer_name}\n"
+            f"Platform: {proposal.platform.title()} | {stars}\n"
+            f"Reviewer: {proposal.review_author}\n\n"
+            f"*Their review:*\n_{proposal.review_text[:300]}_\n\n"
+            f"*Proposed reply:*\n{proposal.draft_reply}"
+        )
+        import asyncio
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+
+        keyboard = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("✅ Post Reply", callback_data=f"rrp:approve:{proposal.id}"),
+                InlineKeyboardButton("❌ Skip", callback_data=f"rrp:reject:{proposal.id}"),
+            ]
+        ])
+
+        async def _send():
+            bot = tg._make_bot()
+            sent = await bot.send_message(
+                chat_id=tg.chat_id,
+                text=msg,
+                parse_mode="Markdown",
+                reply_markup=keyboard,
+            )
+            return sent.message_id
+
+        return asyncio.run(_send())
+    except Exception as exc:
+        logger.warning("Telegram send for review reply failed: %s", exc)
+        return None
+
+
+def process_customer_reviews(customer_id: int, customer_name: str) -> int:
+    """
+    Fetch unanswered reviews, draft LLM replies, create proposals, send to Telegram.
+    Returns the number of new proposals created.
+    """
+    created = 0
+    try:
+        # Fetch reputation data via the existing endpoint logic
+        from api.main import _build_reputation_data
+        rep = _build_reputation_data(customer_id)
+    except Exception:
+        # Fallback: call the reputation endpoint directly
+        try:
+            import requests as http_req
+            resp = http_req.get(f"http://127.0.0.1:8765/customers/{customer_id}/reputation", timeout=15)
+            rep = resp.json()
+        except Exception as exc:
+            logger.warning("Could not fetch reputation for customer %d: %s", customer_id, exc)
+            return 0
+
+    with get_db() as db:
+        for platform_key in ("trustpilot", "google"):
+            platform_data = rep.get(platform_key, {})
+            if not platform_data.get("configured"):
+                continue
+            reviews = platform_data.get("reviews", [])
+            # Focus on unanswered reviews, rating ≤ 3 first, then 4–5
+            unanswered = [r for r in reviews if not r.get("has_reply")]
+            unanswered.sort(key=lambda r: r.get("rating", 5))  # low ratings first
+
+            for review in unanswered[:3]:  # max 3 per platform per run
+                review_id = str(review.get("id") or review.get("review_id") or "")
+                if not review_id:
+                    continue
+                if _already_proposed(review_id, platform_key, customer_id, db):
+                    continue
+
+                draft = _draft_reply(
+                    {**review, "platform": platform_key},
+                    customer_name,
+                )
+                if not draft:
+                    draft = (
+                        f"Thank you for your feedback, {review.get('author', '')}. "
+                        "We appreciate you taking the time to share your experience. "
+                        "Please reach out to us directly so we can make this right."
+                    )
+
+                proposal = ReviewReplyProposal(
+                    customer_id=customer_id,
+                    platform=platform_key,
+                    review_id=review_id,
+                    review_author=review.get("author", ""),
+                    review_rating=review.get("rating", 0),
+                    review_text=(review.get("comment") or review.get("review_text") or "")[:1000],
+                    draft_reply=draft,
+                    status="pending",
+                )
+                db.add(proposal)
+                db.flush()  # get proposal.id before Telegram send
+
+                msg_id = _send_telegram_draft(customer_name, proposal)
+                if msg_id:
+                    proposal.telegram_message_id = msg_id
+
+                db.commit()
+                created += 1
+                logger.info("Review reply proposal created: %s (%s)", proposal.id, platform_key)
+
+    return created
+
+
+def handle_telegram_callback(callback_data: str, customer_id_hint: int | None = None) -> bool:
+    """
+    Handle Telegram callback_data of form 'rrp:approve:{id}' or 'rrp:reject:{id}'.
+    Returns True if handled, False if not a review reply callback.
+    """
+    if not callback_data.startswith("rrp:"):
+        return False
+    parts = callback_data.split(":", 2)
+    if len(parts) != 3:
+        return False
+    _, action, proposal_id = parts
+
+    with get_db() as db:
+        proposal = db.get(ReviewReplyProposal, proposal_id)
+        if not proposal:
+            return True
+        if proposal.status != "pending":
+            return True
+
+        if action == "approve":
+            proposal.status = "approved"
+            db.commit()
+            _attempt_post_reply(proposal, db)
+        else:
+            proposal.status = "rejected"
+            db.commit()
+        logger.info("Review reply proposal %s → %s", proposal_id, action)
+    return True
+
+
+def _attempt_post_reply(proposal: ReviewReplyProposal, db) -> None:
+    """Try to post the approved reply via the platform API."""
+    try:
+        if proposal.platform == "trustpilot":
+            _post_trustpilot_reply(proposal, db)
+        elif proposal.platform == "google":
+            _post_gbp_reply(proposal, db)
+    except Exception as exc:
+        logger.warning("Post reply failed for %s: %s", proposal.id, exc)
+        proposal.status = "failed"
+        db.commit()
+
+
+def _post_trustpilot_reply(proposal: ReviewReplyProposal, db) -> None:
+    import requests as http_req
+    from core.customer import get_customer_integrations
+    cfg = get_customer_integrations(proposal.customer_id)
+    api_key = cfg.get("trustpilot_api_key") or ""
+    api_secret = cfg.get("trustpilot_api_secret") or ""
+    business_unit_id = cfg.get("trustpilot_business_unit_id") or ""
+    if not all([api_key, api_secret, business_unit_id]):
+        logger.info("Trustpilot credentials incomplete — reply marked approved but not posted")
+        return
+
+    # Get access token
+    import base64
+    creds = base64.b64encode(f"{api_key}:{api_secret}".encode()).decode()
+    token_resp = http_req.post(
+        "https://api.trustpilot.com/v1/oauth/oauth-business-users-for-applications/accesstoken",
+        headers={"Authorization": f"Basic {creds}", "Content-Type": "application/x-www-form-urlencoded"},
+        data={"grant_type": "client_credentials"},
+        timeout=10,
+    )
+    access_token = token_resp.json().get("access_token")
+    if not access_token:
+        return
+
+    resp = http_req.post(
+        f"https://api.trustpilot.com/v1/private/business-units/{business_unit_id}/reviews/{proposal.review_id}/reply",
+        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+        json={"message": proposal.draft_reply},
+        timeout=10,
+    )
+    if resp.status_code in (200, 201):
+        proposal.status = "posted"
+        proposal.posted_at = datetime.now(timezone.utc)
+        db.commit()
+        logger.info("Trustpilot reply posted for review %s", proposal.review_id)
+    else:
+        logger.warning("Trustpilot reply post failed: %s %s", resp.status_code, resp.text[:200])
+
+
+def _post_gbp_reply(proposal: ReviewReplyProposal, db) -> None:
+    from core.customer import get_customer_integrations
+    cfg = get_customer_integrations(proposal.customer_id)
+    refresh_token = cfg.get("gbp_refresh_token") or ""
+    location_id = cfg.get("gbp_location_id") or ""
+    if not refresh_token or not location_id:
+        logger.info("GBP credentials incomplete — reply marked approved but not posted")
+        return
+
+    try:
+        from connectors.google_business_profile import GoogleBusinessProfileConnector
+        gbp = GoogleBusinessProfileConnector(location_id=location_id, refresh_token=refresh_token)
+        gbp.reply_to_review(review_id=proposal.review_id, reply_text=proposal.draft_reply)
+        proposal.status = "posted"
+        proposal.posted_at = datetime.now(timezone.utc)
+        db.commit()
+        logger.info("GBP reply posted for review %s", proposal.review_id)
+    except Exception as exc:
+        logger.warning("GBP reply post failed: %s", exc)
+
+
+def run_review_reply_check_for_all_customers() -> None:
+    """Scheduled job: scan all active customers for unanswered reviews and queue draft replies."""
+    from core.customer import list_customers
+    customers = list_customers()
+    for c in customers:
+        if c.get("status") != "active":
+            continue
+        try:
+            count = process_customer_reviews(c["id"], c["name"])
+            if count:
+                logger.info("Created %d review reply proposals for %s", count, c["name"])
+        except Exception as exc:
+            logger.warning("Review reply check failed for customer %d: %s", c["id"], exc)

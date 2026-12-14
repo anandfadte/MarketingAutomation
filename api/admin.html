@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Console — {{APP_NAME}}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080d1a; --surface: #0d1526; --card: #111b30;
+      --border: #1c2d4a; --border-light: #243660;
+      --text: #e8eeff; --text-secondary: #8fa3cc; --text-muted: #516080;
+      --accent: #4b7fff; --accent-hover: #6494ff; --accent-dim: rgba(75,127,255,0.1);
+      --live: #10b981; --live-dim: rgba(16,185,129,0.12); --live-border: rgba(16,185,129,0.35);
+      --warn: #f59e0b; --warn-dim: rgba(245,158,11,0.12); --warn-border: rgba(245,158,11,0.35);
+      --danger: #ef4444; --danger-dim: rgba(239,68,68,0.12); --danger-border: rgba(239,68,68,0.35);
+      --header-h: 60px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; font-size: 14px; }
+
+    /* Header */
+    header { position: fixed; top: 0; left: 0; right: 0; height: var(--header-h); background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 16px; z-index: 50; }
+    .header-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); flex-shrink: 0; }
+    .brand-icon { width: 32px; height: 32px; background: linear-gradient(135deg, var(--accent), #7c5cff); border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+    .brand-icon svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; }
+    .admin-badge { background: var(--warn-dim); border: 1px solid var(--warn-border); color: #fbbf24; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.08em; }
+    .header-sep { width: 1px; height: 24px; background: var(--border); flex-shrink: 0; }
+    .header-spacer { flex: 1; }
+    .nav-link { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); text-decoration: none; font-size: 13px; font-weight: 500; padding: 6px 11px; border-radius: 8px; transition: color 0.15s, background 0.15s; white-space: nowrap; }
+    .nav-link:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+
+    /* Layout */
+    .page-body { padding-top: var(--header-h); display: flex; }
+
+    /* Sidebar nav */
+    .sidebar { width: 220px; flex-shrink: 0; border-right: 1px solid var(--border); height: calc(100vh - var(--header-h)); position: sticky; top: var(--header-h); padding: 20px 12px; }
+    .sidebar-section { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin: 16px 0 6px 8px; }
+    .sidebar-section:first-child { margin-top: 0; }
+    .sidebar-link { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--text-secondary); font-size: 13px; font-weight: 500; transition: color 0.15s, background 0.15s; border: none; background: none; width: 100%; text-align: left; font-family: inherit; }
+    .sidebar-link:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+    .sidebar-link.active { color: var(--accent); background: var(--accent-dim); }
+    .sidebar-link svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; flex-shrink: 0; }
+    .dot-ok  { background: var(--live); }
+    .dot-warn { background: var(--warn); }
+    .dot-off { background: var(--text-muted); }
+
+    /* Main content */
+    main { flex: 1; min-width: 0; padding: 28px 28px 80px; max-width: 860px; }
+
+    /* Section */
+    .section { display: none; }
+    .section.active { display: block; }
+    .section-title { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; margin-bottom: 4px; }
+    .section-desc { font-size: 13px; color: var(--text-muted); margin-bottom: 20px; }
+
+    /* Status banner */
+    .status-banner { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 10px; margin-bottom: 18px; font-size: 13px; font-weight: 500; }
+    .banner-ok   { background: var(--live-dim);   border: 1px solid var(--live-border);   color: #6ee7b7; }
+    .banner-warn { background: var(--warn-dim);   border: 1px solid var(--warn-border);   color: #fcd34d; }
+    .banner-off  { background: rgba(61,80,117,0.2); border: 1px solid var(--border);        color: var(--text-muted); }
+    .banner-err  { background: var(--danger-dim); border: 1px solid var(--danger-border); color: #fca5a5; }
+    .banner-icon { font-size: 16px; flex-shrink: 0; }
+
+    /* Card */
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 22px 24px; margin-bottom: 16px; }
+    .card-title { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+    .card-desc  { font-size: 12px; color: var(--text-muted); margin-bottom: 18px; }
+
+    /* Form */
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; display: flex; align-items: center; justify-content: space-between; }
+    .field input, .field select, .field textarea {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 12px; font-size: 13px; font-family: inherit; outline: none;
+      transition: border-color 0.15s; width: 100%;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+    .field select option { background: #111b30; }
+    .field-hint { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .badge-set { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: var(--live-dim); color: #34d399; border: 1px solid var(--live-border); letter-spacing: 0; text-transform: none; }
+    .badge-unset { font-size: 10px; font-weight: 500; color: var(--text-muted); letter-spacing: 0; text-transform: none; }
+
+    /* Buttons */
+    button { font-family: inherit; cursor: pointer; }
+    .btn-primary { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 9px 18px; font-size: 13px; font-weight: 600; transition: background 0.15s; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary { background: rgba(255,255,255,0.05); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 9px 16px; font-size: 13px; font-weight: 500; transition: background 0.15s, color 0.15s; }
+    .btn-secondary:hover { background: rgba(255,255,255,0.09); color: var(--text); }
+    .btn-test { background: rgba(16,185,129,0.12); color: #34d399; border: 1px solid var(--live-border); border-radius: 8px; padding: 7px 14px; font-size: 12px; font-weight: 600; transition: background 0.15s; }
+    .btn-test:hover { background: rgba(16,185,129,0.22); }
+    .btn-test:disabled { opacity: 0.5; cursor: not-allowed; }
+    .card-actions { display: flex; gap: 8px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+    .test-result { font-size: 12px; padding: 4px 10px; border-radius: 6px; }
+    .test-ok  { background: var(--live-dim);   border: 1px solid var(--live-border);   color: #6ee7b7; }
+    .test-err { background: var(--danger-dim); border: 1px solid var(--danger-border); color: #fca5a5; }
+
+    /* System status table */
+    .status-table { width: 100%; border-collapse: collapse; }
+    .status-table th { text-align: left; padding: 8px 12px; font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); }
+    .status-table td { padding: 11px 12px; font-size: 13px; border-bottom: 1px solid rgba(28,45,74,0.6); vertical-align: top; }
+    .status-table tr:last-child td { border-bottom: none; }
+    .st-label { color: var(--text-secondary); font-weight: 500; }
+    .st-value { color: var(--text); font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 12px; }
+    .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .chip-ok  { background: var(--live-dim); color: #34d399; border: 1px solid var(--live-border); }
+    .chip-warn { background: var(--warn-dim); color: #fbbf24; border: 1px solid var(--warn-border); }
+    .chip-off { background: rgba(61,80,117,0.2); color: var(--text-muted); border: 1px solid var(--border); }
+
+    /* Toast */
+    .toast { position: fixed; bottom: 24px; right: 24px; background: var(--card); border: 1px solid var(--border-light); color: var(--text); padding: 12px 18px; border-radius: 12px; font-size: 13px; font-weight: 500; display: none; z-index: 90; box-shadow: 0 8px 32px rgba(0,0,0,0.5); max-width: 340px; }
+    .toast.ok  { border-color: var(--live-border); }
+    .toast.err { border-color: var(--danger-border); color: #fca5a5; }
+  </style>
+</head>
+<body>
+
+<header>
+  <a href="/" class="header-brand">
+    <div class="brand-icon"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
+    <span class="brand-name">{{APP_NAME}}</span>
+  </a>
+  <span class="admin-badge">Admin</span>
+  <div class="header-sep"></div>
+  <div class="header-spacer"></div>
+  <a href="/" class="nav-link">← Dashboard</a>
+  <a href="/auth/logout" class="nav-link">Sign Out</a>
+</header>
+
+<div class="page-body">
+
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="sidebar-section">Configuration</div>
+    <button class="sidebar-link active" onclick="showSection('llm', this)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M2 12h2m16 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+      LLM / AI
+      <span id="dot-llm" class="status-dot dot-off"></span>
+    </button>
+    <button class="sidebar-link" onclick="showSection('telegram', this)">
+      <svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+      Telegram Bot
+      <span id="dot-telegram" class="status-dot dot-off"></span>
+    </button>
+    <button class="sidebar-link" onclick="showSection('smtp', this)">
+      <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+      Email / SMTP
+      <span id="dot-smtp" class="status-dot dot-off"></span>
+    </button>
+    <button class="sidebar-link" onclick="showSection('seo', this)">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      SEO Providers
+      <span id="dot-seo" class="status-dot dot-off"></span>
+    </button>
+    <button class="sidebar-link" onclick="showSection('google-oauth', this)">
+      <svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+      Google OAuth
+      <span id="dot-google-oauth" class="status-dot dot-off"></span>
+    </button>
+    <div class="sidebar-section">Agency</div>
+    <button class="sidebar-link" onclick="showSection('branding', this)">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg>
+      Branding
+    </button>
+    <div class="sidebar-section">System</div>
+    <button class="sidebar-link" onclick="showSection('status', this)">
+      <svg viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+      System Status
+    </button>
+  </nav>
+
+  <main>
+
+    <!-- ── LLM Section ── -->
+    <div id="section-llm" class="section active">
+      <div class="section-title">LLM / AI Configuration</div>
+      <div class="section-desc">The LLM powers title rewrites, review replies, and the weekly digest narrative. All agents fall back gracefully when no key is set.</div>
+      <div id="llm-banner" class="status-banner banner-off">
+        <span class="banner-icon">○</span> LLM not configured — agents run in deterministic fallback mode.
+      </div>
+      <div class="card">
+        <div class="card-title">Provider &amp; Model</div>
+        <div class="card-desc">Select a provider and optionally override the model. Saving here overrides the .env value immediately — no restart needed.</div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="llm_provider">Provider</label>
+            <select id="llm_provider">
+              <option value="none">None (deterministic fallback)</option>
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="llm_model">Model</label>
+            <input id="llm_model" type="text" placeholder="gpt-4o-mini" />
+            <div class="field-hint">OpenAI: gpt-4o-mini · gpt-4o &nbsp;|&nbsp; Anthropic: claude-3-5-sonnet-latest &nbsp;|&nbsp; Gemini: gemini-2.0-flash</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">API Keys</div>
+        <div class="card-desc">Keys are encrypted at rest using the same Fernet key as customer credentials. Leave a field blank to keep the existing value.</div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="openai_api_key">OpenAI API Key <span id="st-openai_api_key"></span></label>
+            <input id="openai_api_key" type="password" placeholder="sk-…  leave blank to keep existing" />
+          </div>
+          <div class="field">
+            <label for="anthropic_api_key">Anthropic API Key <span id="st-anthropic_api_key"></span></label>
+            <input id="anthropic_api_key" type="password" placeholder="sk-ant-…  leave blank to keep existing" />
+          </div>
+          <div class="field">
+            <label for="google_api_key">Google / Gemini API Key <span id="st-google_api_key"></span></label>
+            <input id="google_api_key" type="password" placeholder="AIza…  leave blank to keep existing" />
+          </div>
+        </div>
+        <div class="card-actions">
+          <button class="btn-primary" onclick="saveLlm()">Save LLM Settings</button>
+          <button class="btn-test" id="btn-test-llm" onclick="testLlm()">Test Connection</button>
+          <span id="llm-test-result"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Telegram Section ── -->
+    <div id="section-telegram" class="section">
+      <div class="section-title">Telegram Bot</div>
+      <div class="section-desc">The Telegram bot delivers approval requests and receives Approve / Reject replies. Each customer can optionally override the shared bot with their own.</div>
+      <div id="telegram-banner" class="status-banner banner-off">
+        <span class="banner-icon">○</span> Telegram not configured — proposals queue silently with no push notification.
+      </div>
+      <div class="card">
+        <div class="card-title">Bot Settings</div>
+        <div class="card-desc">Create a bot at <strong>@BotFather</strong> on Telegram, copy the token, then find your chat ID using <strong>@userinfobot</strong>.</div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="telegram_bot_token">Bot Token <span id="st-telegram_bot_token"></span></label>
+            <input id="telegram_bot_token" type="password" placeholder="123456:ABC-…  leave blank to keep existing" />
+          </div>
+          <div class="field">
+            <label for="telegram_chat_id">Chat ID</label>
+            <input id="telegram_chat_id" type="text" placeholder="e.g. -100123456789 or @mychannel" />
+            <div class="field-hint">Group chat IDs start with -100. Use @userinfobot to find yours.</div>
+          </div>
+          <div class="field">
+            <label for="telegram_use_polling">Mode</label>
+            <select id="telegram_use_polling">
+              <option value="true">Long-Polling (easiest — no public URL needed)</option>
+              <option value="false">Webhook (requires a public HTTPS URL)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="telegram_webhook_url">Webhook URL (if Webhook mode)</label>
+            <input id="telegram_webhook_url" type="text" placeholder="https://your-domain.com/webhooks/telegram" />
+          </div>
+        </div>
+        <div id="telegram-poller-status" style="margin-top:14px;font-size:12px;color:var(--text-muted);"></div>
+        <div class="card-actions">
+          <button class="btn-primary" onclick="saveTelegram()">Save &amp; Restart Bot</button>
+          <button class="btn-test" id="btn-test-telegram" onclick="testTelegram()">Send Test Message</button>
+          <button class="btn-secondary" style="font-size:12px;" onclick="restartPoller()">↺ Restart Poller</button>
+          <span id="telegram-test-result"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── SMTP Section ── -->
+    <div id="section-smtp" class="section">
+      <div class="section-title">Email / SMTP</div>
+      <div class="section-desc">Used for the weekly digest email and client report delivery. Telegram takes priority; SMTP is the fallback channel.</div>
+      <div id="smtp-banner" class="status-banner banner-off">
+        <span class="banner-icon">○</span> SMTP not configured — email delivery disabled.
+      </div>
+      <div class="card">
+        <div class="card-title">SMTP Settings</div>
+        <div class="card-desc">Most providers (Gmail, SendGrid, Postmark) use port 587 with STARTTLS. For Gmail, use an App Password, not your login password.</div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="smtp_host">SMTP Host</label>
+            <input id="smtp_host" type="text" placeholder="smtp.gmail.com" />
+          </div>
+          <div class="field">
+            <label for="smtp_port">Port</label>
+            <input id="smtp_port" type="text" placeholder="587" />
+          </div>
+          <div class="field">
+            <label for="smtp_user">Username / Email</label>
+            <input id="smtp_user" type="text" placeholder="you@youragency.com" />
+          </div>
+          <div class="field">
+            <label for="smtp_password">Password / App Password <span id="st-smtp_password"></span></label>
+            <input id="smtp_password" type="password" placeholder="Leave blank to keep existing" />
+          </div>
+          <div class="field">
+            <label for="smtp_from_email">From Address</label>
+            <input id="smtp_from_email" type="text" placeholder="reports@youragency.com" />
+          </div>
+        </div>
+        <div class="card-actions">
+          <button class="btn-primary" onclick="saveSmtp()">Save SMTP Settings</button>
+          <button class="btn-test" id="btn-test-smtp" onclick="testSmtp()">Send Test Email</button>
+          <span id="smtp-test-result"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── SEO Providers Section ── -->
+    <div id="section-seo" class="section">
+      <div class="section-title">SEO Providers</div>
+      <div class="section-desc">SEMrush and Ahrefs provide keyword rankings, competitor gap analysis, and backlink data visible on the <a href="/insights" style="color:var(--accent);">Insights</a> page. API keys are shared across all customers; domains are set per-customer in Customer Settings.</div>
+      <div id="seo-banner" class="status-banner banner-off">
+        <span class="banner-icon">○</span> No SEO provider configured — Insights page will show placeholder data.
+      </div>
+      <div class="card">
+        <div class="card-title">Provider &amp; API Keys</div>
+        <div class="card-desc">Only one provider is active at a time. Leave a key field blank to keep the existing stored value.</div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="seo_provider">Active Provider</label>
+            <select id="seo_provider">
+              <option value="semrush">SEMrush</option>
+              <option value="ahrefs">Ahrefs</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="semrush_api_key">SEMrush API Key <span id="st-semrush_api_key"></span></label>
+            <input id="semrush_api_key" type="password" placeholder="Leave blank to keep existing" />
+            <div class="field-hint">Found at semrush.com → Account Settings → API Key.</div>
+          </div>
+          <div class="field">
+            <label for="ahrefs_api_key">Ahrefs API Key <span id="st-ahrefs_api_key"></span></label>
+            <input id="ahrefs_api_key" type="password" placeholder="Leave blank to keep existing" />
+            <div class="field-hint">Found at app.ahrefs.com → Account → API.</div>
+          </div>
+        </div>
+        <div class="card-actions">
+          <button class="btn-primary" onclick="saveSeo()">Save SEO Settings</button>
+          <span id="seo-save-result"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Google OAuth Section ── -->
+    <div id="section-google-oauth" class="section">
+      <div class="section-title">Google OAuth App</div>
+      <div class="section-desc">Create one Google OAuth 2.0 app in <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--accent);">Google Cloud Console</a> for the whole agency. Enable the Search Console API and Analytics API. Set the authorised redirect URI to <code id="google-redirect-uri" style="background:rgba(255,255,255,0.05);padding:2px 6px;border-radius:4px;font-size:12px;">https://your-domain/auth/google/callback</code>. Then each customer's Google account is connected from Customer Settings.</div>
+      <div id="google-oauth-banner" class="status-banner banner-off">
+        <span class="banner-icon">○</span> No Google OAuth app configured — customers cannot connect via OAuth.
+      </div>
+      <div class="card">
+        <div class="card-title">OAuth App Credentials</div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="google_oauth_client_id">Google OAuth Client ID <span id="st-google_oauth_client_id"></span></label>
+            <input id="google_oauth_client_id" type="text" placeholder="xxxx.apps.googleusercontent.com" />
+            <div class="field-hint">From Google Cloud Console → Credentials → OAuth 2.0 Client IDs.</div>
+          </div>
+          <div class="field">
+            <label for="google_oauth_client_secret">Google OAuth Client Secret <span id="st-google_oauth_client_secret"></span></label>
+            <input id="google_oauth_client_secret" type="password" placeholder="Leave blank to keep existing" />
+          </div>
+        </div>
+        <div class="card-actions">
+          <button class="btn-primary" onclick="saveGoogleOauth()">Save OAuth App</button>
+          <span id="google-oauth-save-result"></span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Authorised Redirect URI</div>
+        <div class="card-desc">Copy this URI and add it to your Google OAuth app's authorised redirect URIs in Google Cloud Console.</div>
+        <code id="google-redirect-uri-display" style="display:block;background:rgba(255,255,255,0.05);padding:10px 14px;border-radius:8px;font-size:13px;word-break:break-all;color:#93c5fd;">Loading…</code>
+        <div class="card-actions" style="margin-top:10px;">
+          <button class="btn-sm" onclick="copyRedirectUri()">Copy URI</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Branding Section ── -->
+    <div id="section-branding" class="section">
+      <div class="section-title">Agency Branding</div>
+      <div class="section-desc">These values appear in the UI header, email footers, and client reports.</div>
+      <div class="card">
+        <div class="card-title">Identity</div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="app_name">Application Name</label>
+            <input id="app_name" type="text" placeholder="Marketing Automation Leap" />
+            <div class="field-hint">Shown in the browser tab and page header.</div>
+          </div>
+          <div class="field">
+            <label for="agency_name">Agency Name</label>
+            <input id="agency_name" type="text" placeholder="Your Agency Ltd" />
+            <div class="field-hint">Shown in report footers and email signatures.</div>
+          </div>
+        </div>
+        <div class="card-actions">
+          <button class="btn-primary" onclick="saveBranding()">Save Branding</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── System Status Section ── -->
+    <div id="section-status" class="section">
+      <div class="section-title">System Status</div>
+      <div class="section-desc">Live snapshot of all subsystems. Refresh to update.</div>
+      <div class="card">
+        <table class="status-table">
+          <thead><tr><th>Subsystem</th><th>Status</th><th>Detail</th></tr></thead>
+          <tbody id="status-body">
+            <tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:20px;">Loading…</td></tr>
+          </tbody>
+        </table>
+        <div class="card-actions">
+          <button class="btn-secondary" onclick="loadStatus()">Refresh</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  let cfg = {};
+  let toastTimer;
+
+  function showToast(msg, type = 'ok') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = `toast ${type}`;
+    t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = 'none'; }, 3500);
+  }
+
+  function showSection(id, btn) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.sidebar-link').forEach(b => b.classList.remove('active'));
+    document.getElementById(`section-${id}`).classList.add('active');
+    btn.classList.add('active');
+    if (id === 'status') loadStatus();
+  }
+
+  function setBanner(id, state, msg) {
+    const el = document.getElementById(`${id}-banner`);
+    if (!el) return;
+    el.className = `status-banner banner-${state}`;
+    const icons = { ok: '✓', warn: '!', off: '○', err: '✕' };
+    el.innerHTML = `<span class="banner-icon">${icons[state] || '○'}</span> ${msg}`;
+  }
+
+  function setDot(id, state) {
+    const el = document.getElementById(`dot-${id}`);
+    if (!el) return;
+    el.className = `status-dot dot-${state}`;
+  }
+
+  function setBadge(elId, configured) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.innerHTML = configured
+      ? '<span class="badge-set">Configured</span>'
+      : '<span class="badge-unset">Not set</span>';
+  }
+
+  async function loadConfig() {
+    cfg = await fetch('/admin/settings').then(r => r.json());
+
+    // LLM
+    document.getElementById('llm_provider').value = cfg.llm_provider || 'none';
+    document.getElementById('llm_model').value = cfg.llm_model || '';
+    setBadge('st-openai_api_key', cfg.openai_api_key_configured);
+    setBadge('st-anthropic_api_key', cfg.anthropic_api_key_configured);
+    setBadge('st-google_api_key', cfg.google_api_key_configured);
+    const llmStatus = cfg._llm_status || {};
+    if (llmStatus.configured) {
+      setBanner('llm', 'ok', `Connected — ${llmStatus.provider} / ${llmStatus.model} (source: ${llmStatus.source})`);
+      setDot('llm', 'ok');
+    } else if (cfg.llm_provider && cfg.llm_provider !== 'none') {
+      setBanner('llm', 'warn', `Provider set to ${cfg.llm_provider} but API key not configured.`);
+      setDot('llm', 'warn');
+    } else {
+      setBanner('llm', 'off', 'LLM not configured — agents run in deterministic fallback mode.');
+      setDot('llm', 'off');
+    }
+
+    // Telegram
+    document.getElementById('telegram_chat_id').value = cfg.telegram_chat_id || '';
+    document.getElementById('telegram_use_polling').value = cfg.telegram_use_polling || 'true';
+    document.getElementById('telegram_webhook_url').value = cfg.telegram_webhook_url || '';
+    setBadge('st-telegram_bot_token', cfg.telegram_bot_token_configured);
+    if (cfg.telegram_bot_token_configured && cfg.telegram_chat_id) {
+      setBanner('telegram', 'ok', 'Bot token and chat ID configured.');
+      setDot('telegram', 'ok');
+    } else if (cfg.telegram_bot_token_configured) {
+      setBanner('telegram', 'warn', 'Bot token set but chat ID missing.');
+      setDot('telegram', 'warn');
+    } else {
+      setBanner('telegram', 'off', 'Telegram not configured — proposals queue silently with no push notification.');
+      setDot('telegram', 'off');
+    }
+
+    // SMTP
+    document.getElementById('smtp_host').value = cfg.smtp_host || '';
+    document.getElementById('smtp_port').value = cfg.smtp_port || '587';
+    document.getElementById('smtp_user').value = cfg.smtp_user || '';
+    document.getElementById('smtp_from_email').value = cfg.smtp_from_email || '';
+    setBadge('st-smtp_password', cfg.smtp_password_configured);
+    if (cfg.smtp_host && cfg.smtp_user) {
+      setBanner('smtp', 'ok', `SMTP configured — ${cfg.smtp_host}:${cfg.smtp_port || 587}`);
+      setDot('smtp', 'ok');
+    } else {
+      setBanner('smtp', 'off', 'SMTP not configured — email delivery disabled.');
+      setDot('smtp', 'off');
+    }
+
+    // Google OAuth
+    const redirectUri = window.location.origin + '/auth/google/callback';
+    document.getElementById('google-redirect-uri-display').textContent = redirectUri;
+    const goClientId = cfg.google_oauth_client_id || '';
+    if (goClientId) document.getElementById('google_oauth_client_id').value = goClientId;
+    setBadge('st-google_oauth_client_id', !!goClientId);
+    setBadge('st-google_oauth_client_secret', cfg.google_oauth_client_secret_configured);
+    const googleConfigured = !!goClientId && cfg.google_oauth_client_secret_configured;
+    if (googleConfigured) {
+      setBanner('google-oauth', 'ok', 'Google OAuth app configured — customers can connect via Settings.');
+      setDot('google-oauth', 'ok');
+    } else {
+      setBanner('google-oauth', 'off', 'No Google OAuth app configured — customers cannot connect via OAuth.');
+      setDot('google-oauth', 'off');
+    }
+
+    // SEO
+    document.getElementById('seo_provider').value = cfg.seo_provider || 'semrush';
+    setBadge('st-semrush_api_key', cfg.semrush_api_key_configured);
+    setBadge('st-ahrefs_api_key', cfg.ahrefs_api_key_configured);
+    const seoConfigured = cfg.semrush_api_key_configured || cfg.ahrefs_api_key_configured;
+    if (seoConfigured) {
+      setBanner('seo', 'ok', `${cfg.seo_provider || 'SEMrush'} API key configured — Insights page is live.`);
+      setDot('seo', 'ok');
+    } else {
+      setBanner('seo', 'off', 'No SEO provider configured — Insights page will show placeholder data.');
+      setDot('seo', 'off');
+    }
+
+    // Branding
+    document.getElementById('app_name').value = cfg.app_name || '';
+    document.getElementById('agency_name').value = cfg.agency_name || '';
+
+    // Telegram poller live status
+    await refreshTelegramPollerStatus();
+  }
+
+  async function saveSection(payload) {
+    const res = await fetch('/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) { showToast('Save failed — check server logs.', 'err'); return false; }
+    showToast('Settings saved.', 'ok');
+    await loadConfig();
+    return true;
+  }
+
+  function saveLlm() {
+    const p = { llm_provider: document.getElementById('llm_provider').value, llm_model: document.getElementById('llm_model').value };
+    for (const k of ['openai_api_key', 'anthropic_api_key', 'google_api_key']) {
+      const v = document.getElementById(k).value.trim();
+      if (v && !v.startsWith('••••')) p[k] = v;
+    }
+    saveSection(p);
+  }
+
+  function saveTelegram() {
+    const p = {
+      telegram_chat_id: document.getElementById('telegram_chat_id').value.trim(),
+      telegram_use_polling: document.getElementById('telegram_use_polling').value,
+      telegram_webhook_url: document.getElementById('telegram_webhook_url').value.trim(),
+    };
+    const tok = document.getElementById('telegram_bot_token').value.trim();
+    if (tok && !tok.startsWith('••••')) p.telegram_bot_token = tok;
+    saveSection(p);
+  }
+
+  function saveSmtp() {
+    const p = {
+      smtp_host: document.getElementById('smtp_host').value.trim(),
+      smtp_port: document.getElementById('smtp_port').value.trim(),
+      smtp_user: document.getElementById('smtp_user').value.trim(),
+      smtp_from_email: document.getElementById('smtp_from_email').value.trim(),
+    };
+    const pwd = document.getElementById('smtp_password').value.trim();
+    if (pwd && !pwd.startsWith('••••')) p.smtp_password = pwd;
+    saveSection(p);
+  }
+
+  function saveSeo() {
+    const p = { seo_provider: document.getElementById('seo_provider').value };
+    for (const k of ['semrush_api_key', 'ahrefs_api_key']) {
+      const v = document.getElementById(k).value.trim();
+      if (v && !v.startsWith('••••')) p[k] = v;
+    }
+    const resEl = document.getElementById('seo-save-result');
+    resEl.className = ''; resEl.textContent = 'Saving…';
+    saveSection(p).then(ok => {
+      resEl.className = ok ? 'test-result test-ok' : 'test-result test-err';
+      resEl.textContent = ok ? '✓ Saved' : '✕ Failed';
+    });
+  }
+
+  function saveGoogleOauth() {
+    const p = {};
+    const cid = document.getElementById('google_oauth_client_id').value.trim();
+    if (cid) p.google_oauth_client_id = cid;
+    const csec = document.getElementById('google_oauth_client_secret').value.trim();
+    if (csec && !csec.startsWith('••••')) p.google_oauth_client_secret = csec;
+    const resEl = document.getElementById('google-oauth-save-result');
+    resEl.className = ''; resEl.textContent = 'Saving…';
+    saveSection(p).then(ok => {
+      resEl.className = ok ? 'test-result test-ok' : 'test-result test-err';
+      resEl.textContent = ok ? '✓ Saved' : '✕ Failed';
+      if (ok) loadConfig();
+    });
+  }
+
+  function copyRedirectUri() {
+    const uri = document.getElementById('google-redirect-uri-display').textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(uri).then(() => showToast('Redirect URI copied!'));
+  }
+
+  function saveBranding() {
+    saveSection({
+      app_name: document.getElementById('app_name').value.trim(),
+      agency_name: document.getElementById('agency_name').value.trim(),
+    });
+  }
+
+  async function testLlm() {
+    const btn = document.getElementById('btn-test-llm');
+    const res_el = document.getElementById('llm-test-result');
+    btn.disabled = true; btn.textContent = 'Testing…';
+    res_el.className = ''; res_el.textContent = '';
+    try {
+      const r = await fetch('/admin/test/llm', { method: 'POST' }).then(x => x.json());
+      if (r.ok) {
+        res_el.className = 'test-result test-ok';
+        res_el.textContent = `✓ ${r.latency_ms}ms — "${r.response}"`;
+      } else {
+        res_el.className = 'test-result test-err';
+        res_el.textContent = `✕ ${r.error}`;
+      }
+    } catch (e) { res_el.className = 'test-result test-err'; res_el.textContent = `✕ ${e.message}`; }
+    btn.disabled = false; btn.textContent = 'Test Connection';
+  }
+
+  async function refreshTelegramPollerStatus() {
+    try {
+      const r = await fetch('/admin/telegram/status').then(x => x.json());
+      const el = document.getElementById('telegram-poller-status');
+      if (!el) return;
+      if (r.polling_active) {
+        el.innerHTML = '<span style="color:#34d399">● Polling active</span> — bot is listening for Approve/Reject taps.';
+      } else {
+        el.innerHTML = '<span style="color:var(--text-muted)">○ Polling inactive</span> — enable Long-Polling mode and save to start.';
+      }
+    } catch {}
+  }
+
+  async function restartPoller() {
+    const res_el = document.getElementById('telegram-test-result');
+    res_el.className = ''; res_el.textContent = 'Restarting…';
+    try {
+      const r = await fetch('/admin/telegram/restart-poller', { method: 'POST' }).then(x => x.json());
+      if (r.polling_active) {
+        res_el.className = 'test-result test-ok'; res_el.textContent = `✓ Poller active (chat: ${r.chat_id})`;
+      } else {
+        res_el.className = 'test-result test-err'; res_el.textContent = '✕ Poller not started — check token and polling mode.';
+      }
+      await refreshTelegramPollerStatus();
+    } catch (e) { res_el.className = 'test-result test-err'; res_el.textContent = `✕ ${e.message}`; }
+  }
+
+  async function testTelegram() {
+    const btn = document.getElementById('btn-test-telegram');
+    const res_el = document.getElementById('telegram-test-result');
+    btn.disabled = true; btn.textContent = 'Sending…';
+    res_el.className = ''; res_el.textContent = '';
+    try {
+      const r = await fetch('/admin/test/telegram', { method: 'POST' }).then(x => x.json());
+      if (r.ok) { res_el.className = 'test-result test-ok'; res_el.textContent = `✓ Message sent (ID: ${r.message_id})`; }
+      else       { res_el.className = 'test-result test-err'; res_el.textContent = `✕ ${r.error}`; }
+    } catch (e) { res_el.className = 'test-result test-err'; res_el.textContent = `✕ ${e.message}`; }
+    btn.disabled = false; btn.textContent = 'Send Test Message';
+  }
+
+  async function testSmtp() {
+    const btn = document.getElementById('btn-test-smtp');
+    const res_el = document.getElementById('smtp-test-result');
+    btn.disabled = true; btn.textContent = 'Sending…';
+    res_el.className = ''; res_el.textContent = '';
+    try {
+      const r = await fetch('/admin/test/smtp', { method: 'POST' }).then(x => x.json());
+      if (r.ok) { res_el.className = 'test-result test-ok'; res_el.textContent = `✓ Test email sent to ${r.sent_to}`; }
+      else       { res_el.className = 'test-result test-err'; res_el.textContent = `✕ ${r.error}`; }
+    } catch (e) { res_el.className = 'test-result test-err'; res_el.textContent = `✕ ${e.message}`; }
+    btn.disabled = false; btn.textContent = 'Send Test Email';
+  }
+
+  async function loadStatus() {
+    const [health, adminCfg] = await Promise.all([
+      fetch('/health').then(r => r.json()),
+      fetch('/admin/settings').then(r => r.json()),
+    ]);
+    const llm = adminCfg._llm_status || {};
+    const rows = [
+      { label: 'Application',    value: health.app_name || '—',         status: 'ok' },
+      { label: 'Database',       value: health.db_type || '—',           status: health.db_healthy ? 'ok' : 'err' },
+      { label: 'LLM Provider',   value: `${llm.provider || '—'} / ${llm.model || '—'}`, status: llm.configured ? 'ok' : 'off' },
+      { label: 'Telegram',       value: adminCfg.telegram_bot_token_configured ? `Chat: ${adminCfg.telegram_chat_id || 'not set'}` : 'Not configured', status: adminCfg.telegram_bot_token_configured ? (adminCfg.telegram_chat_id ? 'ok' : 'warn') : 'off' },
+      { label: 'SMTP',           value: adminCfg.smtp_host ? `${adminCfg.smtp_host}:${adminCfg.smtp_port || 587}` : 'Not configured', status: adminCfg.smtp_host ? 'ok' : 'off' },
+      { label: 'LangGraph',      value: health.langgraph_checkpointer || '—',  status: 'ok' },
+      { label: 'Scheduler',      value: health.scheduler_running ? 'Running' : 'Stopped', status: health.scheduler_running ? 'ok' : 'warn' },
+      { label: 'Telegram Polling', value: health.telegram_polling_active ? 'Active' : 'Inactive', status: health.telegram_polling_active ? 'ok' : 'off' },
+      { label: 'Customers',      value: `${health.customer_count || 0} tenants`, status: 'ok' },
+    ];
+    const chipClass = { ok: 'chip-ok', warn: 'chip-warn', off: 'chip-off', err: 'chip chip-warn' };
+    const chipLabel = { ok: 'OK', warn: 'Warning', off: 'Not configured', err: 'Error' };
+    document.getElementById('status-body').innerHTML = rows.map(r => `
+      <tr>
+        <td class="st-label">${r.label}</td>
+        <td><span class="chip ${chipClass[r.status] || 'chip-off'}">${chipLabel[r.status] || r.status}</span></td>
+        <td class="st-value">${r.value}</td>
+      </tr>`).join('');
+  }
+
+  loadConfig();
+</script>
+</body>
+</html>

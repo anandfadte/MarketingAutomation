@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{CUSTOMER_NAME}} — Weekly Marketing Performance Report</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #121a30;
+      --border: #233055;
+      --text: #e6ecff;
+      --muted: #94a3c8;
+      --accent: #4f8cff;
+      --live: #10b981;
+      --demo: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .report-shell {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 28px 24px 56px;
+    }
+    .report-header {
+      background: linear-gradient(135deg, #131c36, #10182e);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px 26px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .report-header h1 { margin: 0 0 4px; font-size: 24px; }
+    .report-header p { margin: 0; color: var(--muted); font-size: 13px; }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 15px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-card span { font-size: 12px; color: var(--muted); display: block; }
+    .kpi-card strong { font-size: 22px; margin-top: 4px; display: block; }
+    .kpi-empty { font-size: 14px !important; color: var(--muted); font-weight: 500; }
+    .section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 22px;
+      margin-bottom: 18px;
+      page-break-inside: avoid;
+    }
+    .section h2 {
+      margin: 0 0 12px;
+      font-size: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .empty-note {
+      color: var(--muted);
+      font-size: 13px;
+      font-style: italic;
+      margin: 0;
+    }
+    .item-list { display: grid; gap: 10px; }
+    .item-box {
+      background: #0d1427;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-live { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.4); }
+    .badge-demo { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); }
+    .badge-status { background: rgba(79, 140, 255, 0.16); color: #93c5fd; border: 1px solid rgba(79,140,255,0.4); }
+    .badge-danger { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.45); }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    .outcome-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .outcome-pill {
+      background: #091326;
+      border: 1px solid #1e3a5f;
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+    .report-footer {
+      margin-top: 24px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    @media print {
+      body { background: #ffffff; color: #111827; }
+      .toolbar { display: none !important; }
+      .report-header, .kpi-card, .section, .item-box, .outcome-pill {
+        background: #ffffff !important;
+        color: #111827 !important;
+        border-color: #d1d5db !important;
+      }
+      .report-header p, .kpi-card span, .empty-note, th, .report-footer {
+        color: #4b5563 !important;
+      }
+      .badge { border-color: #9ca3af !important; color: #111827 !important; background: #f3f4f6 !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="report-shell">
+    <div class="report-header">
+      <div>
+        <h1 id="r-title">{{CUSTOMER_NAME}} — Weekly Marketing Report</h1>
+        <p id="r-subtitle"></p>
+      </div>
+      <div class="toolbar">
+        <button class="btn-primary" onclick="window.print()">Download as PDF</button>
+      </div>
+    </div>
+
+    <div id="r-kpis" class="kpi-grid"></div>
+    <div id="r-sections"></div>
+
+    <div class="report-footer" id="r-footer"></div>
+  </div>
+
+  <script id="report-data" type="application/json">{{REPORT_JSON}}</script>
+  <script>
+    const report = JSON.parse(document.getElementById('report-data').textContent);
+
+    function esc(v) {
+      return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtPct(v) {
+      return (Number(v || 0) * 100).toFixed(1) + '%';
+    }
+
+    function renderReport(data) {
+      const cust = data.customer || {};
+      const period = data.period || {};
+      const sum = data.summary || {};
+      const sec = data.sections || {};
+
+      document.getElementById('r-title').textContent = `${cust.name} — Weekly Marketing Report`;
+      document.getElementById('r-subtitle').textContent =
+        `${cust.website_url || 'No website URL'} ${cust.industry ? '· ' + cust.industry : ''} · Reporting Period: ${period.start_date} to ${period.end_date}`;
+      document.getElementById('r-footer').textContent =
+        `Prepared for ${cust.name} · Generated ${(data.generated_at || '').slice(0, 19).replace('T', ' ')} UTC`;
+
+      const kpiItems = [
+        ['Agent Runs', sum.runs_count],
+        ['Recommendations Proposed', sum.proposals_count],
+        ['Approved & Applied', sum.approved_or_executed_count],
+        ['Measured Outcomes (F031)', sum.outcomes_tracked_count],
+      ];
+      document.getElementById('r-kpis').innerHTML = kpiItems.map(([label, val]) => {
+        const isEmpty = val === null || val === undefined;
+        return `
+          <div class="kpi-card">
+            <span>${esc(label)}</span>
+            <strong class="${isEmpty ? 'kpi-empty' : ''}">${isEmpty ? 'No data yet' : esc(val)}</strong>
+          </div>
+        `;
+      }).join('');
+
+      const sectionsHtml = [];
+
+      // 1. Outcome Tracking (F031)
+      const outcomes = sec.outcomes || [];
+      sectionsHtml.push(`
+        <div class="section">
+          <h2>Measured SEO Outcomes (+7d / +14d CTR &amp; Position)</h2>
+          ${outcomes.length === 0
+            ? '<p class="empty-note">No approved on-page updates have recorded before/+7d/+14d outcome snapshots yet.</p>'
+            : `<div class="item-list">${outcomes.map(o => {
+                const pills = [];
+                if (o.before) pills.push(`<div class="outcome-pill"><strong>Before:</strong> CTR ${fmtPct(o.before.ctr)} &middot; Pos ${o.before.position}</div>`);
+                if (o.day_7) pills.push(`<div class="outcome-pill"><strong>+7d:</strong> CTR ${fmtPct(o.day_7.ctr)} &middot; Pos ${o.day_7.position}</div>`);
+                if (o.day_14) pills.push(`<div class="outcome-pill"><strong>+14d:</strong> CTR ${fmtPct(o.day_14.ctr)} &middot; Pos ${o.day_14.position}</div>`);
+                const deltaText = o.ctr_delta !== null
+                  ? `Net CTR change: ${o.ctr_delta >= 0 ? '+' : ''}${(o.ctr_delta * 100).toFixed(1)}pp · Avg pos delta: ${o.position_delta >= 0 ? '+' : ''}${o.position_delta}`
+                  : 'Baseline captured; awaiting +7d / +14d follow-up.';
+                return `
+                  <div class="item-box">
+                    <div><strong>${esc(o.title)}</strong> <span class="badge badge-live">${esc(o.status)}</span></div>
+                    <div style="color:var(--muted);font-size:12px;margin-top:2px;">${esc(o.url)} &middot; ${esc(deltaText)}</div>
+                    <div class="outcome-pills">${pills.join('')}</div>
+                  </div>
+                `;
+              }).join('')}</div>`
+          }
+        </div>
+      `);
+
+      // 2. Technical Health & Crawl
+      const tech = sec.technical_health || [];
+      sectionsHtml.push(`
+        <div class="section">
+          <h2>Technical SEO Health</h2>
+          ${tech.length === 0
+            ? ((sec.runs || []).length === 0
+                ? '<p class="empty-note">No technical health check ran during this reporting window.</p>'
+                : '<p class="empty-note">Technical health check ran with zero regressions or errors flagged.</p>')
+            : `<div class="item-list">${tech.map(t => `
+                <div class="item-box">
+                  <span class="badge ${t.severity === 'high' ? 'badge-danger' : 'badge-demo'}">${esc((t.severity || 'info').toUpperCase())}</span>
+                  <strong style="margin-left:6px;">${esc(t.url || '')}</strong>
+                  <div style="margin-top:4px;">${esc(t.summary)}</div>
+                </div>
+              `).join('')}</div>`
+          }
+        </div>
+      `);
+
+      // 3. Ranking Movements
+      const moves = sec.ranking_movements || [];
+      sectionsHtml.push(`
+        <div class="section">
+          <h2>Search Ranking Movements</h2>
+          ${moves.length === 0
+            ? ((sec.runs || []).length === 0
+                ? '<p class="empty-note">No ranking movement analysis ran during this reporting window.</p>'
+                : '<p class="empty-note">No significant week-over-week ranking shifts were detected in this window.</p>')
+            : `<div class="item-list">${moves.map(m => `
+                <div class="item-box">
+                  <span class="badge ${m.direction === 'gain' ? 'badge-live' : 'badge-danger'}">${esc((m.direction || '').toUpperCase())}</span>
+                  <span style="margin-left:6px;">${esc(m.summary)}</span>
+                </div>
+              `).join('')}</div>`
+          }
+        </div>
+      `);
+
+      // 4. Reputation & Reviews
+      const rep = sec.reputation_actions || [];
+      sectionsHtml.push(`
+        <div class="section">
+          <h2>Reputation &amp; Review Management</h2>
+          ${rep.length === 0
+            ? '<p class="empty-note">No review monitoring or reply proposals were recorded during this reporting window.</p>'
+            : `<div class="item-list">${rep.map(p => `
+                <div class="item-box">
+                  <div><strong>${esc(p.title)}</strong> <span class="badge badge-status">${esc(p.status)}</span></div>
+                  ${p.after_state?.review_reply ? `<div style="margin-top:6px;color:var(--muted);">Drafted reply: ${esc(p.after_state.review_reply)}</div>` : ''}
+                </div>
+              `).join('')}</div>`
+          }
+        </div>
+      `);
+
+      // 5. GEO / AI Visibility
+      const geo = sec.geo_visibility || [];
+      sectionsHtml.push(`
+        <div class="section">
+          <h2>AI Search / GEO Visibility</h2>
+          ${geo.length === 0
+            ? '<p class="empty-note">No AI visibility snapshot ran during this reporting window.</p>'
+            : `<div class="item-list">${geo.map(g => g.type === 'geo_readiness'
+                ? `<div class="item-box">
+                     <span class="badge badge-status">GEO CHECK</span>
+                     <span style="margin-left:6px;">${esc(g.summary)}</span>
+                   </div>`
+                : `<div class="item-box">
+                     <span class="badge badge-demo">PLACEHOLDER / DEMO</span>
+                     <span style="margin-left:6px;">${esc(g.status_note)}</span>
+                   </div>`
+              ).join('')}</div>`
+          }
+        </div>
+      `);
+
+      // 6. Proposals & Audit Trail
+      const props = sec.all_proposals || [];
+      sectionsHtml.push(`
+        <div class="section">
+          <h2>Proposals &amp; Change Log</h2>
+          ${props.length === 0
+            ? '<p class="empty-note">No change proposals were staged during this reporting window.</p>'
+            : `<table>
+                <thead><tr><th>Proposal</th><th>Channel</th><th>Status</th><th>Decision</th></tr></thead>
+                <tbody>
+                  ${props.map(p => `
+                    <tr>
+                      <td><strong>${esc(p.title)}</strong>${p.mock ? ' <span class="badge badge-demo">DEMO DATA</span>' : ''}</td>
+                      <td>${esc(p.channel)}</td>
+                      <td><span class="badge badge-status">${esc(p.status)}</span></td>
+                      <td>${p.decided_by ? esc(p.decided_by) : 'Pending review'}${p.decision_notes ? ' — ' + esc(p.decision_notes) : ''}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>`
+          }
+        </div>
+      `);
+
+      // 7. Run History Digests
+      const runs = sec.runs || [];
+      sectionsHtml.push(`
+        <div class="section">
+          <h2>Execution Runs in Window</h2>
+          ${runs.length === 0
+            ? '<p class="empty-note">No agent runs were executed during this reporting window.</p>'
+            : `<div class="item-list">${runs.map(r => `
+                <div class="item-box">
+                  <strong>${esc(r.agent_name)}</strong> (${esc(r.task_type)}) &middot; <span class="badge badge-status">${esc(r.status)}</span>
+                  <span style="color:var(--muted);font-size:12px;margin-left:6px;">${esc((r.started_at || '').slice(0, 19).replace('T', ' '))} UTC</span>
+                </div>
+              `).join('')}</div>`
+          }
+        </div>
+      `);
+
+      document.getElementById('r-sections').innerHTML = sectionsHtml.join('');
+    }
+
+    renderReport(report);
+  </script>
+</body>
+</html>

@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audit Log — {{APP_NAME}}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080d1a;
+      --surface: #0d1526;
+      --card: #111b30;
+      --border: #1c2d4a;
+      --border-light: #243660;
+      --text: #e8eeff;
+      --text-secondary: #8fa3cc;
+      --text-muted: #516080;
+      --accent: #4b7fff;
+      --accent-hover: #6494ff;
+      --accent-dim: rgba(75,127,255,0.1);
+      --live: #10b981;
+      --live-dim: rgba(16,185,129,0.12);
+      --live-border: rgba(16,185,129,0.35);
+      --warn: #f59e0b;
+      --warn-dim: rgba(245,158,11,0.12);
+      --warn-border: rgba(245,158,11,0.35);
+      --danger: #ef4444;
+      --danger-dim: rgba(239,68,68,0.12);
+      --danger-border: rgba(239,68,68,0.35);
+      --header-h: 60px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      font-size: 14px;
+    }
+
+    /* ── Header ── */
+    header {
+      position: fixed; top: 0; left: 0; right: 0;
+      height: var(--header-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; padding: 0 20px; gap: 16px; z-index: 50;
+    }
+    .header-brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; text-decoration: none; color: var(--text); }
+    .brand-icon {
+      width: 32px; height: 32px;
+      background: linear-gradient(135deg, var(--accent), #7c5cff);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .brand-icon svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; }
+    .header-sep { width: 1px; height: 24px; background: var(--border); flex-shrink: 0; }
+    .customer-picker {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--card); border: 1px solid var(--border-light); border-radius: 10px; padding: 6px 10px 6px 12px;
+    }
+    .customer-picker label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); white-space: nowrap; }
+    .customer-picker select { background: transparent; color: var(--text); border: none; outline: none; font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer; padding-right: 4px; }
+    .customer-picker select option { background: #111b30; }
+    .header-spacer { flex: 1; }
+    .header-nav { display: flex; align-items: center; gap: 4px; }
+    .nav-link {
+      display: flex; align-items: center; gap: 6px;
+      color: var(--text-secondary); text-decoration: none; font-size: 13px; font-weight: 500;
+      padding: 6px 11px; border-radius: 8px; transition: color 0.15s, background 0.15s; white-space: nowrap;
+    }
+    .nav-link:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+
+    /* ── Layout ── */
+    .page-body { padding-top: var(--header-h); }
+    main { max-width: 1360px; margin: 0 auto; padding: 28px 24px 80px; }
+
+    /* ── Page title ── */
+    .page-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+    .page-title-row h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+    .page-title-row p { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+
+    /* ── Buttons ── */
+    button { font-family: inherit; cursor: pointer; }
+    .btn-primary { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 600; transition: background 0.15s; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary { background: rgba(255,255,255,0.05); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 500; transition: background 0.15s, color 0.15s; }
+    .btn-secondary:hover { background: rgba(255,255,255,0.09); color: var(--text); }
+
+    /* ── KPI strip ── */
+    .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+    @media (max-width: 700px) { .kpi-strip { grid-template-columns: repeat(2, 1fr); } }
+    .kpi-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+    .kpi-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+    .kpi-value { font-size: 22px; font-weight: 700; letter-spacing: -0.5px; }
+
+    /* ── Filter card ── */
+    .filter-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
+    .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; align-items: end; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .field select, .field input {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 10px; font-size: 12px; font-family: inherit; outline: none; width: 100%;
+      transition: border-color 0.15s;
+    }
+    .field select:focus, .field input:focus { border-color: var(--accent); }
+    .field select option { background: #111b30; }
+    .filter-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; padding-top: 2px; }
+
+    /* ── Table ── */
+    .table-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th { text-align: left; padding: 11px 14px; font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    td { padding: 11px 14px; border-bottom: 1px solid rgba(28,45,74,0.6); vertical-align: top; color: var(--text-secondary); }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255,255,255,0.02); }
+    .td-time { color: var(--text-muted); white-space: nowrap; font-size: 11px; }
+    .td-summary { max-width: 300px; color: var(--text-secondary); }
+    .td-mono { font-family: 'SF Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 11px; color: var(--text-secondary); }
+
+    /* ── Badges ── */
+    .badge {
+      display: inline-flex; align-items: center; gap: 3px;
+      padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap;
+    }
+    .badge-live { background: var(--live-dim); color: #34d399; border: 1px solid var(--live-border); }
+    .badge-demo { background: var(--warn-dim); color: #fbbf24; border: 1px solid var(--warn-border); }
+    .badge-danger { background: var(--danger-dim); color: #fca5a5; border: 1px solid var(--danger-border); }
+    .badge-status { background: var(--accent-dim); color: #93c5fd; border: 1px solid rgba(75,127,255,0.3); }
+    .badge-purple { background: rgba(168,85,247,0.12); color: #d8b4fe; border: 1px solid rgba(168,85,247,0.3); }
+
+    /* ── Expandable detail ── */
+    details summary { cursor: pointer; color: var(--accent); font-size: 11px; margin-top: 5px; list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+    details summary::-webkit-details-marker { display: none; }
+    details[open] summary::before { content: '▾ '; }
+    details:not([open]) summary::before { content: '▸ '; }
+    pre.json-box {
+      background: rgba(0,0,0,0.3); border: 1px solid #1a2840; border-radius: 8px;
+      padding: 10px 12px; font-size: 11px; white-space: pre-wrap; margin: 6px 0 0;
+      color: #94a3b8; font-family: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+      max-height: 200px; overflow-y: auto;
+    }
+    .outcome-card {
+      margin-top: 8px; padding: 8px 10px;
+      background: rgba(0,0,0,0.25); border: 1px solid #1e3a5f; border-radius: 8px;
+    }
+    .outcome-title { font-weight: 700; color: #93c5fd; font-size: 11px; margin-bottom: 6px; }
+    .outcome-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .outcome-pill {
+      background: rgba(15,29,56,0.6); border: 1px solid #233a63; border-radius: 6px;
+      padding: 4px 8px; font-size: 11px; color: var(--text-secondary);
+    }
+    .outcome-pill strong { color: var(--text); }
+
+    /* ── Empty state ── */
+    .empty-row td { text-align: center; color: var(--text-muted); padding: 32px; }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<header>
+  <a href="/" class="header-brand">
+    <div class="brand-icon">
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+      </svg>
+    </div>
+    <span class="brand-name">{{APP_NAME}}</span>
+  </a>
+
+  <div class="header-sep"></div>
+
+  <div class="customer-picker">
+    <label for="customer-switcher">Customer</label>
+    <select id="customer-switcher" onchange="onSwitchHeaderCustomer(this.value)"></select>
+  </div>
+
+  <div class="header-spacer"></div>
+
+  <nav class="header-nav">
+    <a id="dashboard-link" href="/" class="nav-link">← Dashboard</a>
+    <a id="settings-link" href="/settings" class="nav-link">Settings</a>
+    <a id="reports-link" href="/reports" class="nav-link">Reports</a>
+    <a href="/docs" target="_blank" class="nav-link">API</a>
+    <a href="/auth/logout" class="nav-link">Sign Out</a>
+  </nav>
+</header>
+
+<div class="page-body">
+<main>
+
+  <div class="page-title-row">
+    <div>
+      <h1>Audit Log &amp; History</h1>
+      <p>Immutable record of all agent runs, proposal decisions, and outcomes — filterable by customer, agent, and date range.</p>
+    </div>
+  </div>
+
+  <!-- KPI strip -->
+  <div class="kpi-strip">
+    <div class="kpi-card"><div class="kpi-label">Matching Events</div><div class="kpi-value" id="st-total">—</div></div>
+    <div class="kpi-card"><div class="kpi-label">Approved / Executed</div><div class="kpi-value" id="st-approved">—</div></div>
+    <div class="kpi-card"><div class="kpi-label">Rejected</div><div class="kpi-value" id="st-rejected">—</div></div>
+    <div class="kpi-card"><div class="kpi-label">Demo Data Events</div><div class="kpi-value" id="st-demo">—</div></div>
+  </div>
+
+  <!-- Filters -->
+  <div class="filter-card">
+    <div class="filter-grid">
+      <div class="field">
+        <label for="f-customer">Customer Scope</label>
+        <select id="f-customer"></select>
+      </div>
+      <div class="field">
+        <label for="f-status">Proposal Status</label>
+        <select id="f-status">
+          <option value="">All Statuses</option>
+          <option value="pending">pending</option>
+          <option value="approved">approved</option>
+          <option value="executed">executed</option>
+          <option value="approved_manual">approved_manual</option>
+          <option value="rejected">rejected</option>
+          <option value="failed">failed</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-event">Event Type</label>
+        <select id="f-event">
+          <option value="">All Events</option>
+          <option value="proposal_created">proposal_created</option>
+          <option value="proposal_approved">proposal_approved</option>
+          <option value="proposal_rejected">proposal_rejected</option>
+          <option value="proposal_executed">proposal_executed</option>
+          <option value="proposal_approved_manual">proposal_approved_manual</option>
+          <option value="outcome_snapshot_7d">outcome_snapshot_7d</option>
+          <option value="outcome_snapshot_14d">outcome_snapshot_14d</option>
+          <option value="seo_analysis_completed">seo_analysis_completed</option>
+          <option value="customer_onboarded">customer_onboarded</option>
+          <option value="customer_settings_updated">customer_settings_updated</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-agent">Agent</label>
+        <select id="f-agent">
+          <option value="">All Agents</option>
+          <option value="seo_visibility_agent">seo_visibility_agent</option>
+          <option value="google_ads_agent">google_ads_agent</option>
+          <option value="meta_ads_agent">meta_ads_agent</option>
+          <option value="content_agent">content_agent</option>
+          <option value="system">system</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-actor">Actor</label>
+        <input id="f-actor" type="text" placeholder="telegram:, dashboard_user…" />
+      </div>
+      <div class="field">
+        <label for="f-start">From Date</label>
+        <input id="f-start" type="date" />
+      </div>
+      <div class="field">
+        <label for="f-end">To Date</label>
+        <input id="f-end" type="date" />
+      </div>
+      <div class="filter-actions">
+        <button class="btn-primary" onclick="loadHistory()">Apply</button>
+        <button class="btn-secondary" onclick="resetFilters()">Reset</button>
+        <button class="btn-secondary" onclick="exportCsv()">CSV</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Table -->
+  <div class="table-card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Time (UTC)</th>
+            <th>Customer</th>
+            <th>Event</th>
+            <th>Agent</th>
+            <th>Actor</th>
+            <th>Summary &amp; Diff</th>
+          </tr>
+        </thead>
+        <tbody id="history-body">
+          <tr class="empty-row"><td colspan="6">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+</div>
+
+<script>
+  let customers = [];
+  let historyRows = [];
+  let activeCustomerId = getInitialCustomerId();
+
+  function getInitialCustomerId() {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = parseInt(params.get('customer_id') || '', 10);
+    if (fromUrl > 0) return fromUrl;
+    const fromStorage = parseInt(localStorage.getItem('selectedCustomerId') || '', 10);
+    return fromStorage > 0 ? fromStorage : 1;
+  }
+
+  function setNavCustomer(id) {
+    activeCustomerId = parseInt(id, 10);
+    localStorage.setItem('selectedCustomerId', String(activeCustomerId));
+    document.getElementById('dashboard-link').href = `/?customer_id=${activeCustomerId}`;
+    document.getElementById('settings-link').href = `/settings?customer_id=${activeCustomerId}`;
+    document.getElementById('reports-link').href = `/reports?customer_id=${activeCustomerId}`;
+    const url = new URL(window.location.href);
+    url.searchParams.set('customer_id', String(activeCustomerId));
+    window.history.replaceState({}, '', url.toString());
+  }
+
+  function escapeHtml(val) {
+    return String(val ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  async function loadCustomers() {
+    customers = await fetch('/customers').then(r => r.json());
+    if (customers.length && !customers.some(c => c.id === activeCustomerId)) {
+      activeCustomerId = customers[0].id;
+    }
+    setNavCustomer(activeCustomerId);
+
+    document.getElementById('customer-switcher').innerHTML = customers.map(c =>
+      `<option value="${c.id}" ${c.id === activeCustomerId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+    ).join('');
+
+    document.getElementById('f-customer').innerHTML =
+      `<option value="">All Customers</option>` +
+      customers.map(c =>
+        `<option value="${c.id}" ${c.id === activeCustomerId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+      ).join('');
+  }
+
+  async function onSwitchHeaderCustomer(id) {
+    setNavCustomer(id);
+    document.getElementById('f-customer').value = String(id);
+    await loadHistory();
+  }
+
+  function resetFilters() {
+    ['f-customer','f-status','f-event','f-agent'].forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('f-actor').value = '';
+    document.getElementById('f-start').value = '';
+    document.getElementById('f-end').value = '';
+    loadHistory();
+  }
+
+  function fmtPct(v) { return (Number(v || 0) * 100).toFixed(1) + '%'; }
+
+  function buildOutcomeCard(r) {
+    const snaps = r.outcome_snapshots || (r.after_metrics && r.after_metrics.snapshots) || {};
+    const hasAny = snaps.before || snaps['7d'] || snaps['14d'];
+    if (!hasAny) return '';
+    const b = snaps.before, d7 = snaps['7d'], d14 = snaps['14d'];
+    const pills = [];
+    if (b) pills.push(`<div class="outcome-pill"><strong>Before:</strong> CTR ${fmtPct(b.ctr)} · Pos ${b.position}</div>`);
+    if (d7) pills.push(`<div class="outcome-pill"><strong>+7d:</strong> CTR ${fmtPct(d7.ctr)} · Pos ${d7.position}</div>`);
+    if (d14) {
+      const delta = b ? ` (${(Number(d14.ctr) - Number(b.ctr) >= 0) ? '+' : ''}${((Number(d14.ctr) - Number(b.ctr))*100).toFixed(1)}pp)` : '';
+      pills.push(`<div class="outcome-pill"><strong>+14d:</strong> CTR ${fmtPct(d14.ctr)} · Pos ${d14.position}${delta}</div>`);
+    }
+    return `<div class="outcome-card"><div class="outcome-title">Outcome Tracking (GSC CTR &amp; Avg Position)</div><div class="outcome-pills">${pills.join('')}</div></div>`;
+  }
+
+  function eventBadgeClass(eventType) {
+    if (!eventType) return 'badge-status';
+    if (eventType.includes('reject')) return 'badge-danger';
+    if (eventType.includes('approv') || eventType.includes('execut')) return 'badge-live';
+    if (eventType.includes('outcome') || eventType.includes('snapshot')) return 'badge-purple';
+    return 'badge-status';
+  }
+
+  async function loadHistory() {
+    const q = new URLSearchParams();
+    q.set('limit', '200');
+    const cid = document.getElementById('f-customer').value;
+    const st  = document.getElementById('f-status').value;
+    const ev  = document.getElementById('f-event').value;
+    const ag  = document.getElementById('f-agent').value;
+    const ac  = document.getElementById('f-actor').value.trim();
+    const sd  = document.getElementById('f-start').value;
+    const ed  = document.getElementById('f-end').value;
+
+    if (cid) q.set('customer_id', cid);
+    if (st)  q.set('status', st);
+    if (ev)  q.set('event_type', ev);
+    if (ag)  q.set('agent_name', ag);
+    if (ac)  q.set('actor', ac);
+    if (sd)  q.set('start_date', sd);
+    if (ed)  q.set('end_date', ed);
+
+    const tbody = document.getElementById('history-body');
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="6">Loading…</td></tr>`;
+
+    historyRows = await fetch(`/audit-logs?${q.toString()}`).then(r => r.json());
+
+    document.getElementById('st-total').textContent = historyRows.length;
+    document.getElementById('st-approved').textContent = historyRows.filter(r =>
+      ['proposal_approved','proposal_executed','proposal_approved_manual'].includes(r.event_type)
+    ).length;
+    document.getElementById('st-rejected').textContent = historyRows.filter(r =>
+      r.event_type === 'proposal_rejected'
+    ).length;
+    document.getElementById('st-demo').textContent = historyRows.filter(r => r.mock).length;
+
+    if (!historyRows.length) {
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="6">No events match your filters.</td></tr>`;
+      return;
+    }
+
+    const custMap = {};
+    customers.forEach(c => { custMap[c.id] = c.name; });
+
+    tbody.innerHTML = historyRows.map(r => {
+      const mockBadge = r.mock
+        ? `<span class="badge badge-demo">Demo</span>`
+        : `<span class="badge badge-live">Live</span>`;
+      const statusBadge = r.status
+        ? `<span class="badge badge-status">${escapeHtml(r.status)}</span>`
+        : '';
+      const eventBadge = r.event_type
+        ? `<span class="badge ${eventBadgeClass(r.event_type)}">${escapeHtml(r.event_type)}</span>`
+        : '';
+
+      let diffHtml = '';
+      if (r.before_state || r.after_state) {
+        const before = JSON.stringify(r.before_state || {}, null, 2);
+        const after  = JSON.stringify(r.after_state  || {}, null, 2);
+        diffHtml = `<details><summary>View diff</summary><pre class="json-box">Before:\n${escapeHtml(before)}\n\nAfter:\n${escapeHtml(after)}</pre></details>`;
+      } else if (r.metadata) {
+        const meta = JSON.stringify(r.metadata, null, 2);
+        diffHtml = `<details><summary>View metadata</summary><pre class="json-box">${escapeHtml(meta)}</pre></details>`;
+      }
+
+      const noteHtml = r.decision_notes
+        ? `<div style="font-size:11px;color:#fca5a5;margin-top:4px;">Note: ${escapeHtml(r.decision_notes)}</div>`
+        : '';
+      const reasonHtml = r.reason
+        ? `<div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${escapeHtml(r.reason)}</div>`
+        : '';
+      const outcomeHtml = buildOutcomeCard(r);
+
+      const custName = custMap[r.customer_id] ? escapeHtml(custMap[r.customer_id]) : `#${r.customer_id}`;
+
+      return `
+        <tr>
+          <td class="td-time">${(r.created_at||'').slice(0,16).replace('T',' ')}</td>
+          <td style="font-size:12px;white-space:nowrap;">${custName}</td>
+          <td>${eventBadge}<br/>${statusBadge} ${mockBadge}</td>
+          <td class="td-mono">${escapeHtml(r.agent_name||'')}</td>
+          <td style="font-size:11px;color:var(--text-muted);">${escapeHtml(r.actor||'')}</td>
+          <td class="td-summary">${escapeHtml(r.summary||'')}${noteHtml}${reasonHtml}${diffHtml}${outcomeHtml}</td>
+        </tr>`;
+    }).join('');
+  }
+
+  function exportCsv() {
+    if (!historyRows.length) return;
+    const headers = ['created_at','customer_id','event_type','status','mock','agent_name','actor','summary','decision_notes'];
+    const lines = [headers.join(',')];
+    for (const r of historyRows) {
+      const cells = headers.map(h => {
+        const v = String(r[h] ?? '').replace(/"/g, '""');
+        return v.includes(',') || v.includes('\n') || v.includes('"') ? `"${v}"` : v;
+      });
+      lines.push(cells.join(','));
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `audit-log-${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+  }
+
+  (async function init() {
+    await loadCustomers();
+    await loadHistory();
+  })();
+</script>
+</body>
+</html>

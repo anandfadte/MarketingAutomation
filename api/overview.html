@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{APP_NAME}} — Agency Overview</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080d1a; --surface: #0d1526; --card: #111b30; --card-hover: #142038;
+      --border: #1c2d4a; --border-light: #243660;
+      --text: #e8eeff; --text-secondary: #8fa3cc; --text-muted: #516080;
+      --accent: #4b7fff; --accent-hover: #6494ff;
+      --live: #10b981; --live-dim: rgba(16,185,129,0.12); --live-border: rgba(16,185,129,0.35);
+      --warn: #f59e0b; --warn-dim: rgba(245,158,11,0.12);
+      --danger: #ef4444; --danger-dim: rgba(239,68,68,0.12);
+      --header-h: 60px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; font-size: 14px; }
+
+    /* ── Header ── */
+    header { position: fixed; top: 0; left: 0; right: 0; height: var(--header-h); background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 16px; z-index: 50; }
+    .header-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); }
+    .brand-icon { width: 32px; height: 32px; background: linear-gradient(135deg, var(--accent), #7c5cff); border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+    .brand-icon svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; }
+    .header-sep { width: 1px; height: 24px; background: var(--border); }
+    .header-title { font-size: 14px; font-weight: 600; color: var(--text-secondary); }
+    .header-spacer { flex: 1; }
+    .header-nav { display: flex; align-items: center; gap: 4px; }
+    .nav-link { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); text-decoration: none; font-size: 13px; font-weight: 500; padding: 6px 11px; border-radius: 8px; transition: color 0.15s, background 0.15s; white-space: nowrap; }
+    .nav-link:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+    .nav-link.active { color: var(--accent); background: rgba(75,127,255,0.08); }
+    .nav-link svg { width: 15px; height: 15px; }
+    .btn-reload { display: flex; align-items: center; gap: 6px; background: transparent; color: var(--text-secondary); border: 1px solid var(--border-light); border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 500; cursor: pointer; font-family: inherit; transition: all 0.15s; }
+    .btn-reload:hover { color: var(--text); border-color: var(--accent); }
+
+    /* ── Layout ── */
+    .page-body { padding-top: var(--header-h); }
+    main { max-width: 1400px; margin: 0 auto; padding: 24px 24px 60px; }
+
+    /* ── Summary strip ── */
+    .summary-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
+    @media (max-width: 800px) { .summary-strip { grid-template-columns: repeat(2,1fr); } }
+    .summary-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+    .summary-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 6px; }
+    .summary-value { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; }
+    .summary-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .sv-blue { color: var(--accent); }
+    .sv-green { color: var(--live); }
+    .sv-amber { color: var(--warn); }
+    .sv-purple { color: #8b5cf6; }
+
+    /* ── Page heading ── */
+    .page-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .page-heading h2 { font-size: 16px; font-weight: 700; }
+    .page-heading-right { display: flex; align-items: center; gap: 10px; }
+    .filter-select { background: var(--card); border: 1px solid var(--border-light); border-radius: 8px; color: var(--text); padding: 6px 10px; font-size: 12px; font-family: inherit; cursor: pointer; }
+    .filter-select option { background: #111b30; }
+
+    /* ── Customer grid ── */
+    .cust-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px; }
+    @media (max-width: 600px) { .cust-grid { grid-template-columns: 1fr; } }
+
+    .cust-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 14px; transition: border-color 0.15s; }
+    .cust-card:hover { border-color: var(--border-light); }
+    .cust-card.health-critical { border-color: rgba(239,68,68,0.4); }
+    .cust-card.health-warn { border-color: rgba(245,158,11,0.3); }
+
+    /* Card header */
+    .cc-header { display: flex; align-items: flex-start; gap: 12px; }
+    .health-ring { width: 44px; height: 44px; flex-shrink: 0; }
+    .cc-info { flex: 1; min-width: 0; }
+    .cc-name { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cc-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cc-badges { display: flex; gap: 6px; align-items: center; margin-top: 5px; flex-wrap: wrap; }
+    .badge { display: inline-flex; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .badge-active { background: var(--live-dim); color: var(--live); border: 1px solid var(--live-border); }
+    .badge-paused { background: rgba(100,116,139,0.15); color: #94a3b8; border: 1px solid rgba(100,116,139,0.3); }
+    .badge-actions { background: rgba(239,68,68,0.12); color: #f87171; border: 1px solid rgba(239,68,68,0.3); }
+    .badge-ok { background: var(--live-dim); color: var(--live); border: 1px solid var(--live-border); }
+
+    /* KPI chips */
+    .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .kpi-chip { background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; }
+    .kc-label { font-size: 10px; color: var(--text-muted); font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px; }
+    .kc-value { font-size: 15px; font-weight: 700; }
+    .kc-delta { font-size: 10px; }
+    .delta-up { color: var(--live); }
+    .delta-down { color: var(--danger); }
+    .kc-blue { color: var(--accent); }
+    .kc-green { color: var(--live); }
+    .kc-amber { color: var(--warn); }
+    .kc-purple { color: #8b5cf6; }
+
+    /* Status row */
+    .cc-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; border-top: 1px solid var(--border); }
+    .cc-last-run { font-size: 11px; color: var(--text-muted); }
+    .cc-last-run strong { color: var(--text-secondary); }
+    .cc-actions { display: flex; gap: 6px; }
+    .btn-sm { padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; border: none; transition: all 0.15s; white-space: nowrap; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary { background: rgba(255,255,255,0.06); color: var(--text-secondary); border: 1px solid var(--border-light); }
+    .btn-secondary:hover { color: var(--text); border-color: var(--accent); }
+
+    /* Empty / loading */
+    .empty-state { text-align: center; padding: 60px 20px; color: var(--text-muted); }
+    .empty-state strong { display: block; color: var(--text-secondary); font-size: 15px; margin-bottom: 6px; }
+    .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; margin-bottom: 10px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Toast */
+    #toast { position: fixed; bottom: 24px; right: 24px; background: var(--card); border: 1px solid var(--border-light); border-radius: 10px; padding: 10px 16px; font-size: 13px; font-weight: 500; z-index: 100; opacity: 0; transform: translateY(8px); transition: all 0.2s; pointer-events: none; }
+    #toast.show { opacity: 1; transform: none; }
+    #toast.ok { border-color: var(--live-border); color: var(--live); }
+    #toast.err { border-color: rgba(239,68,68,0.4); color: #f87171; }
+  </style>
+</head>
+<body>
+
+<header>
+  <a href="/" class="header-brand">
+    <div class="brand-icon">
+      <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+    </div>
+    <span class="brand-name">{{APP_NAME}}</span>
+  </a>
+  <div class="header-sep"></div>
+  <span class="header-title">Agency Overview</span>
+  <div class="header-spacer"></div>
+  <nav class="header-nav">
+    <a class="nav-link active" href="/overview">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+      Overview
+    </a>
+    <a class="nav-link" href="/">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      Dashboard
+    </a>
+    <a class="nav-link" href="/reports">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      Reports
+    </a>
+    <a class="nav-link" href="/admin">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+      Admin
+    </a>
+  </nav>
+  <button class="btn-reload" onclick="loadOverview()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.95"/></svg>
+    Refresh
+  </button>
+</header>
+
+<div class="page-body">
+<main>
+
+  <!-- Summary strip -->
+  <div class="summary-strip">
+    <div class="summary-card">
+      <div class="summary-label">Active Customers</div>
+      <div class="summary-value sv-blue" id="sum-active">—</div>
+      <div class="summary-sub" id="sum-total">of — total</div>
+    </div>
+    <div class="summary-card">
+      <div class="summary-label">Pending Actions</div>
+      <div class="summary-value sv-amber" id="sum-pending">—</div>
+      <div class="summary-sub">approvals + replies</div>
+    </div>
+    <div class="summary-card">
+      <div class="summary-label">Avg Reputation</div>
+      <div class="summary-value sv-green" id="sum-rep">—</div>
+      <div class="summary-sub">across all customers</div>
+    </div>
+    <div class="summary-card">
+      <div class="summary-label">Open Deals</div>
+      <div class="summary-value sv-purple" id="sum-deals">—</div>
+      <div class="summary-sub">HubSpot pipeline</div>
+    </div>
+  </div>
+
+  <!-- Grid heading -->
+  <div class="page-heading">
+    <h2 id="grid-heading">All Customers</h2>
+    <div class="page-heading-right">
+      <select class="filter-select" id="filter-status" onchange="applyFilter()">
+        <option value="all">All statuses</option>
+        <option value="active">Active only</option>
+        <option value="paused">Paused only</option>
+        <option value="attention">Needs attention</option>
+      </select>
+      <select class="filter-select" id="sort-by" onchange="applyFilter()">
+        <option value="health">Sort: Health ↓</option>
+        <option value="pending">Sort: Pending actions ↓</option>
+        <option value="name">Sort: Name A–Z</option>
+        <option value="rep">Sort: Reputation ↓</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="cust-grid" id="cust-grid">
+    <div style="grid-column:1/-1" class="empty-state">
+      <div class="spinner"></div>
+      <strong>Loading customers…</strong>
+    </div>
+  </div>
+
+</main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  let allCustomers = [];
+
+  function escHtml(s) {
+    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function formatTs(ts) {
+    if (!ts) return '—';
+    try {
+      const d = new Date(ts);
+      const now = new Date();
+      const diffH = (now - d) / 36e5;
+      if (diffH < 1) return `${Math.round(diffH * 60)}m ago`;
+      if (diffH < 24) return `${Math.round(diffH)}h ago`;
+      return `${Math.round(diffH / 24)}d ago`;
+    } catch { return ts.slice(0,10); }
+  }
+
+  function healthColor(score) {
+    if (score >= 75) return '#10b981';
+    if (score >= 50) return '#f59e0b';
+    return '#ef4444';
+  }
+
+  function healthRingSvg(score) {
+    const r = 18, cx = 22, cy = 22;
+    const circ = 2 * Math.PI * r;
+    const filled = circ * (score / 100);
+    const color = healthColor(score);
+    return `<svg width="44" height="44" viewBox="0 0 44 44">
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="4"/>
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="4"
+        stroke-dasharray="${filled} ${circ}" stroke-dashoffset="${circ * 0.25}"
+        stroke-linecap="round"/>
+      <text x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central"
+        font-size="10" font-weight="700" fill="${color}" font-family="Inter,sans-serif">${score}</text>
+    </svg>`;
+  }
+
+  function deltaHtml(val, delta) {
+    if (val == null) return '<span style="color:var(--text-muted)">—</span>';
+    let dStr = '';
+    if (delta != null && delta !== 0) {
+      const cls = delta > 0 ? 'delta-up' : 'delta-down';
+      const arrow = delta > 0 ? '▲' : '▼';
+      dStr = `<span class="kc-delta ${cls}">${arrow}${Math.abs(delta)}</span>`;
+    }
+    return `${val}${dStr ? ' ' + dStr : ''}`;
+  }
+
+  function buildCard(c) {
+    const k = c.kpis || {};
+    const pendingTotal = (c.pending_proposals || 0) + (c.pending_replies || 0);
+    const healthClass = c.health_score >= 75 ? '' : c.health_score >= 50 ? 'health-warn' : 'health-critical';
+
+    const statusBadge = c.status === 'active'
+      ? '<span class="badge badge-active">Active</span>'
+      : '<span class="badge badge-paused">Paused</span>';
+    const actionsBadge = pendingTotal > 0
+      ? `<span class="badge badge-actions">${pendingTotal} pending</span>`
+      : '<span class="badge badge-ok">All clear</span>';
+
+    const authVal = k.seo_authority != null ? k.seo_authority : null;
+    const repVal = k.reputation_avg != null ? Number(k.reputation_avg).toFixed(1) + '★' : null;
+    const kwVal = k.organic_keywords != null ? Number(k.organic_keywords).toLocaleString() : null;
+    const dealsVal = k.hubspot_open_deals != null ? k.hubspot_open_deals : null;
+
+    const lastRunText = c.last_run
+      ? `<strong>${escHtml(c.last_run.agent_name || 'Run')}</strong> · ${formatTs(c.last_run.started_at)}`
+      : 'No runs yet';
+
+    return `
+    <div class="cust-card ${healthClass}">
+      <div class="cc-header">
+        <div class="health-ring">${healthRingSvg(c.health_score)}</div>
+        <div class="cc-info">
+          <div class="cc-name">${escHtml(c.name)}</div>
+          <div class="cc-meta">${escHtml(c.website_url || '')}${c.industry ? ' · ' + escHtml(c.industry) : ''}</div>
+          <div class="cc-badges">${statusBadge}${actionsBadge}</div>
+        </div>
+      </div>
+
+      <div class="kpi-row">
+        <div class="kpi-chip">
+          <div class="kc-label">Authority</div>
+          <div class="kc-value kc-blue">${deltaHtml(authVal, k.seo_authority_delta)}</div>
+        </div>
+        <div class="kpi-chip">
+          <div class="kc-label">Reputation</div>
+          <div class="kc-value kc-green">${deltaHtml(repVal, k.reputation_delta)}</div>
+        </div>
+        <div class="kpi-chip">
+          <div class="kc-label">Keywords</div>
+          <div class="kc-value kc-purple">${deltaHtml(kwVal, k.keywords_delta)}</div>
+        </div>
+        <div class="kpi-chip">
+          <div class="kc-label">Deals</div>
+          <div class="kc-value kc-amber">${deltaHtml(dealsVal, null)}</div>
+        </div>
+      </div>
+
+      <div class="cc-status">
+        <div class="cc-last-run">Last run: ${lastRunText}</div>
+        <div class="cc-actions">
+          <a href="/?customer_id=${c.id}" class="btn-sm btn-secondary">Open</a>
+          <a href="/insights?customer_id=${c.id}" class="btn-sm btn-primary">Insights</a>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function applyFilter() {
+    const status = document.getElementById('filter-status').value;
+    const sortBy = document.getElementById('sort-by').value;
+
+    let list = [...allCustomers];
+
+    if (status === 'active') list = list.filter(c => c.status === 'active');
+    else if (status === 'paused') list = list.filter(c => c.status === 'paused');
+    else if (status === 'attention') list = list.filter(c =>
+      c.health_score < 75 || (c.pending_proposals + c.pending_replies) > 0
+    );
+
+    if (sortBy === 'health') list.sort((a,b) => a.health_score - b.health_score);
+    else if (sortBy === 'pending') list.sort((a,b) => (b.pending_proposals + b.pending_replies) - (a.pending_proposals + a.pending_replies));
+    else if (sortBy === 'name') list.sort((a,b) => a.name.localeCompare(b.name));
+    else if (sortBy === 'rep') list.sort((a,b) => (b.kpis?.reputation_avg||0) - (a.kpis?.reputation_avg||0));
+
+    const grid = document.getElementById('cust-grid');
+    if (!list.length) {
+      grid.innerHTML = '<div style="grid-column:1/-1" class="empty-state"><strong>No customers match the filter</strong></div>';
+      return;
+    }
+    grid.innerHTML = list.map(buildCard).join('');
+    document.getElementById('grid-heading').textContent = `${list.length} Customer${list.length !== 1 ? 's' : ''}`;
+  }
+
+  async function loadOverview() {
+    document.getElementById('cust-grid').innerHTML =
+      '<div style="grid-column:1/-1" class="empty-state"><div class="spinner"></div><strong>Loading…</strong></div>';
+    try {
+      const data = await fetch('/agency/overview').then(r => r.json());
+      allCustomers = data.customers || [];
+      const s = data.summary || {};
+
+      document.getElementById('sum-active').textContent = s.active_customers ?? '—';
+      document.getElementById('sum-total').textContent = `of ${s.total_customers ?? '—'} total`;
+      document.getElementById('sum-pending').textContent = s.total_pending_actions ?? '—';
+      document.getElementById('sum-rep').textContent = s.avg_reputation != null ? Number(s.avg_reputation).toFixed(1) + '★' : '—';
+      document.getElementById('sum-deals').textContent = s.total_open_deals ?? '—';
+
+      applyFilter();
+    } catch (e) {
+      document.getElementById('cust-grid').innerHTML =
+        '<div style="grid-column:1/-1" class="empty-state"><strong>Failed to load</strong>Check that the server is running.</div>';
+    }
+  }
+
+  loadOverview();
+</script>
+</body>
+</html>

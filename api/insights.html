@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Insights — {{APP_NAME}}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080d1a; --surface: #0d1526; --card: #111b30;
+      --border: #1c2d4a; --border-light: #243660;
+      --text: #e8eeff; --text-secondary: #8fa3cc; --text-muted: #516080;
+      --accent: #4b7fff; --accent-hover: #6494ff; --accent-dim: rgba(75,127,255,0.1);
+      --live: #10b981; --live-dim: rgba(16,185,129,0.12); --live-border: rgba(16,185,129,0.35);
+      --warn: #f59e0b; --warn-dim: rgba(245,158,11,0.12); --warn-border: rgba(245,158,11,0.35);
+      --danger: #ef4444; --danger-dim: rgba(239,68,68,0.12); --danger-border: rgba(239,68,68,0.35);
+      --purple: #8b5cf6; --purple-dim: rgba(139,92,246,0.12); --purple-border: rgba(139,92,246,0.35);
+      --header-h: 60px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; font-size: 14px; }
+
+    /* Header */
+    header { position: fixed; top: 0; left: 0; right: 0; height: var(--header-h); background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 12px; z-index: 50; }
+    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); flex-shrink: 0; }
+    .brand-icon { width: 32px; height: 32px; background: linear-gradient(135deg, var(--accent), #7c5cff); border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+    .brand-icon svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .brand-name { font-size: 15px; font-weight: 700; }
+    .hsep { width: 1px; height: 24px; background: var(--border); flex-shrink: 0; }
+    .nav-link { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); text-decoration: none; font-size: 13px; font-weight: 500; padding: 6px 11px; border-radius: 8px; transition: color 0.15s, background 0.15s; white-space: nowrap; }
+    .nav-link:hover, .nav-link.active { color: var(--text); background: rgba(255,255,255,0.05); }
+    .nav-link.active { color: var(--accent); background: var(--accent-dim); }
+    .hspacer { flex: 1; }
+    .customer-select { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; font-size: 13px; font-family: inherit; outline: none; cursor: pointer; min-width: 180px; }
+
+    /* Layout */
+    .page { padding-top: calc(var(--header-h) + 24px); padding-bottom: 60px; padding-left: 24px; padding-right: 24px; max-width: 1120px; margin: 0 auto; }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 4px; margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 0; }
+    .tab-btn { background: none; border: none; color: var(--text-muted); font-size: 13px; font-weight: 600; padding: 10px 16px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; font-family: inherit; transition: color 0.15s, border-color 0.15s; }
+    .tab-btn:hover { color: var(--text-secondary); }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* KPI strip */
+    .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+    .kpi-label { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+    .kpi-value { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; line-height: 1; }
+    .kpi-sub { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+    .kpi-green { color: var(--live); }
+    .kpi-amber { color: var(--warn); }
+    .kpi-red   { color: var(--danger); }
+    .kpi-blue  { color: var(--accent); }
+    .kpi-purple { color: var(--purple); }
+
+    /* Cards */
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; margin-bottom: 16px; }
+    .card-title { font-size: 14px; font-weight: 700; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+    .card-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 700px) { .card-two { grid-template-columns: 1fr; } }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; padding: 8px 12px; font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); }
+    td { padding: 10px 12px; font-size: 13px; border-bottom: 1px solid rgba(28,45,74,0.5); vertical-align: top; }
+    tr:last-child td { border-bottom: none; }
+    .col-muted { color: var(--text-secondary); }
+    .col-mono { font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 12px; }
+
+    /* Badges / chips */
+    .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .chip-green  { background: var(--live-dim);   color: #34d399; border: 1px solid var(--live-border); }
+    .chip-amber  { background: var(--warn-dim);   color: #fbbf24; border: 1px solid var(--warn-border); }
+    .chip-red    { background: var(--danger-dim); color: #f87171; border: 1px solid var(--danger-border); }
+    .chip-blue   { background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(75,127,255,0.35); }
+    .chip-purple { background: var(--purple-dim); color: var(--purple); border: 1px solid var(--purple-border); }
+
+    /* Stars */
+    .stars { color: #f59e0b; letter-spacing: 1px; }
+
+    /* Review card */
+    .review-list { display: flex; flex-direction: column; gap: 10px; }
+    .review { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .review-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .review-author { font-weight: 600; font-size: 13px; }
+    .review-date { font-size: 11px; color: var(--text-muted); }
+    .review-title { font-size: 13px; font-weight: 500; margin-bottom: 4px; }
+    .review-body { font-size: 12px; color: var(--text-secondary); }
+    .review-reply { font-size: 12px; color: var(--text-muted); background: rgba(75,127,255,0.07); border-left: 2px solid var(--accent); padding: 6px 10px; border-radius: 0 6px 6px 0; margin-top: 6px; }
+    .unreplied { color: #f87171; font-size: 11px; font-weight: 600; }
+
+    /* Keyword gap table rows */
+    .gap-row td:first-child { color: var(--text); font-weight: 500; }
+    .vol-bar { height: 4px; background: var(--accent-dim); border-radius: 2px; margin-top: 3px; }
+    .vol-fill { height: 4px; background: var(--accent); border-radius: 2px; }
+
+    /* Provider badge */
+    .provider-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
+    .semrush  { background: rgba(255,163,56,0.15); color: #ffa338; border: 1px solid rgba(255,163,56,0.3); }
+    .ahrefs   { background: rgba(255,97,42,0.15);  color: #ff612a; border: 1px solid rgba(255,97,42,0.3); }
+
+    /* Loading / empty */
+    .loading { text-align: center; padding: 40px; color: var(--text-muted); font-size: 13px; }
+    .empty-state { text-align: center; padding: 32px; color: var(--text-muted); font-size: 13px; border: 1px dashed var(--border); border-radius: 12px; margin-bottom: 16px; }
+
+    /* Tooltip (not configured) */
+    .not-configured { background: rgba(61,80,117,0.2); border: 1px dashed var(--border); border-radius: 12px; padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px; margin-bottom: 16px; }
+    .not-configured a { color: var(--accent); text-decoration: none; }
+    .not-configured a:hover { text-decoration: underline; }
+
+    button { font-family: inherit; cursor: pointer; }
+    .btn { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 600; transition: background 0.15s; }
+    .btn:hover { background: var(--accent-hover); }
+    .btn-sm { background: rgba(255,255,255,0.06); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 500; transition: background 0.15s; }
+    .btn-sm:hover { background: rgba(255,255,255,0.1); }
+  </style>
+</head>
+<body>
+
+<header>
+  <a href="/" class="brand">
+    <div class="brand-icon"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
+    <span class="brand-name">{{APP_NAME}}</span>
+  </a>
+  <div class="hsep"></div>
+  <select class="customer-select" id="customerPicker" onchange="onCustomerChange()">
+    <option value="">Loading customers…</option>
+  </select>
+  <div class="hspacer"></div>
+  <a href="/" class="nav-link">Dashboard</a>
+  <a href="/insights" class="nav-link active">Insights</a>
+  <a href="/history" class="nav-link">History</a>
+  <a href="/reports" class="nav-link">Reports</a>
+  <a href="/admin" class="nav-link">Admin</a>
+</header>
+
+<div class="page">
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="showTab('reputation', this)">Reputation</button>
+    <button class="tab-btn" onclick="showTab('seo', this)">SEO Insights</button>
+  </div>
+
+  <!-- ── REPUTATION TAB ── -->
+  <div id="tab-reputation" class="tab-panel active">
+
+    <div id="rep-kpis" class="kpi-strip">
+      <div class="kpi"><div class="kpi-label">Combined Score</div><div class="kpi-value kpi-green" id="rep-combined">—</div><div class="kpi-sub">out of 5.0</div></div>
+      <div class="kpi"><div class="kpi-label">Total Reviews</div><div class="kpi-value kpi-blue" id="rep-total">—</div><div class="kpi-sub">fetched across platforms</div></div>
+      <div class="kpi"><div class="kpi-label">Unanswered</div><div class="kpi-value kpi-amber" id="rep-unanswered">—</div><div class="kpi-sub">need response</div></div>
+      <div class="kpi"><div class="kpi-label">Low Ratings (≤3★)</div><div class="kpi-value kpi-red" id="rep-low">—</div><div class="kpi-sub">priority replies</div></div>
+    </div>
+
+    <div class="card-two">
+      <!-- Trustpilot -->
+      <div>
+        <div class="card-title">
+          <span style="color:#00b67a">★</span> Trustpilot
+          <span id="tp-score-chip"></span>
+          <span style="margin-left:auto;" id="tp-status-chip"></span>
+        </div>
+        <div id="tp-content"><div class="loading">Loading…</div></div>
+      </div>
+
+      <!-- Google Business Profile -->
+      <div>
+        <div class="card-title">
+          <span style="color:#4285f4">G</span> Google Reviews
+          <span id="gbp-score-chip"></span>
+          <span style="margin-left:auto;" id="gbp-status-chip"></span>
+        </div>
+        <div id="gbp-content"><div class="loading">Loading…</div></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── SEO INSIGHTS TAB ── -->
+  <div id="tab-seo" class="tab-panel">
+
+    <div id="seo-kpis" class="kpi-strip">
+      <div class="kpi"><div class="kpi-label">Authority Score</div><div class="kpi-value kpi-blue" id="seo-authority">—</div><div class="kpi-sub" id="seo-provider-label">SEMrush / Ahrefs DR</div></div>
+      <div class="kpi"><div class="kpi-label">Organic Keywords</div><div class="kpi-value kpi-green" id="seo-keywords">—</div><div class="kpi-sub">ranking pages</div></div>
+      <div class="kpi"><div class="kpi-label">Organic Traffic</div><div class="kpi-value kpi-purple" id="seo-traffic">—</div><div class="kpi-sub">est. monthly visits</div></div>
+      <div class="kpi"><div class="kpi-label">Keyword Gaps</div><div class="kpi-value kpi-amber" id="seo-gaps">—</div><div class="kpi-sub">competitor wins you don't rank for</div></div>
+    </div>
+
+    <div id="seo-not-configured" class="not-configured" style="display:none;">
+      SEMrush / Ahrefs not configured. Add your API key in <a href="/admin">Admin Console → SEO Providers</a>, then reload.
+    </div>
+
+    <!-- Top Keywords -->
+    <div class="card">
+      <div class="card-title">Top Organic Keywords <span id="seo-provider-badge" style="margin-left:auto;"></span></div>
+      <div id="keywords-table"><div class="loading">Loading…</div></div>
+    </div>
+
+    <!-- Keyword Gap -->
+    <div class="card">
+      <div class="card-title">Competitor Keyword Gaps <span style="font-size:12px;font-weight:400;color:var(--text-muted);margin-left:6px;">— keywords competitors rank for that you don't</span></div>
+      <div id="gaps-table"><div class="loading">Loading…</div></div>
+    </div>
+
+    <!-- Backlinks -->
+    <div class="card">
+      <div class="card-title">Backlink Overview</div>
+      <div id="backlinks-section"><div class="loading">Loading…</div></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  let currentCustomerId = null;
+  let repData = null;
+  let seoData = null;
+
+  // ── Tabs ──
+  function showTab(id, btn) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(`tab-${id}`).classList.add('active');
+    btn.classList.add('active');
+  }
+
+  // ── Customers ──
+  async function loadCustomers() {
+    const res = await fetch('/customers').then(r => r.json());
+    const sel = document.getElementById('customerPicker');
+    sel.innerHTML = res.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    if (res.length > 0) {
+      currentCustomerId = res[0].id;
+      await loadAll();
+    }
+  }
+
+  function onCustomerChange() {
+    currentCustomerId = parseInt(document.getElementById('customerPicker').value);
+    repData = null; seoData = null;
+    loadAll();
+  }
+
+  async function loadAll() {
+    if (!currentCustomerId) return;
+    loadReputation();
+    loadSeoInsights();
+  }
+
+  // ── Helpers ──
+  function stars(n) {
+    const full = Math.round(n);
+    return '★'.repeat(full) + '☆'.repeat(5 - full);
+  }
+
+  function scoreChip(avg) {
+    if (!avg) return '';
+    const cls = avg >= 4.0 ? 'chip-green' : avg >= 3.0 ? 'chip-amber' : 'chip-red';
+    return `<span class="chip ${cls}">${avg.toFixed(1)} ★</span>`;
+  }
+
+  function fmt(n) {
+    if (n === null || n === undefined) return '—';
+    if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M';
+    if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K';
+    return String(n);
+  }
+
+  // ── Reputation ──
+  async function loadReputation() {
+    document.getElementById('tp-content').innerHTML = '<div class="loading">Loading…</div>';
+    document.getElementById('gbp-content').innerHTML = '<div class="loading">Loading…</div>';
+    try {
+      repData = await fetch(`/customers/${currentCustomerId}/reputation`).then(r => r.json());
+      renderReputation();
+    } catch (e) {
+      document.getElementById('tp-content').innerHTML = `<div class="empty-state">Error: ${e.message}</div>`;
+      document.getElementById('gbp-content').innerHTML = '';
+    }
+  }
+
+  function renderReputation() {
+    const d = repData;
+    // KPIs
+    const combined = d.combined_score;
+    document.getElementById('rep-combined').textContent = combined ? combined.toFixed(1) : '—';
+    document.getElementById('rep-combined').className = `kpi-value ${combined >= 4 ? 'kpi-green' : combined >= 3 ? 'kpi-amber' : 'kpi-red'}`;
+    document.getElementById('rep-total').textContent = fmt(d.total_reviews);
+    document.getElementById('rep-unanswered').textContent = d.unanswered_count;
+    document.getElementById('rep-low').textContent = d.low_rating_count;
+
+    // Trustpilot
+    const tp = d.trustpilot;
+    document.getElementById('tp-score-chip').innerHTML = scoreChip(tp.score);
+    document.getElementById('tp-status-chip').innerHTML = tp.configured
+      ? '<span class="chip chip-green">Connected</span>'
+      : '<span class="chip chip-amber">Not configured</span>';
+    if (!tp.configured) {
+      document.getElementById('tp-content').innerHTML = `<div class="not-configured">Configure Trustpilot in <a href="/settings">Customer Settings</a>.</div>`;
+    } else if (!tp.reviews?.length) {
+      document.getElementById('tp-content').innerHTML = `<div class="empty-state">No reviews fetched.</div>`;
+    } else {
+      document.getElementById('tp-content').innerHTML = renderReviewList(tp.reviews);
+    }
+
+    // GBP
+    const gbp = d.google;
+    document.getElementById('gbp-score-chip').innerHTML = scoreChip(gbp.score);
+    document.getElementById('gbp-status-chip').innerHTML = gbp.configured
+      ? '<span class="chip chip-green">Connected</span>'
+      : '<span class="chip chip-amber">Not configured</span>';
+    if (!gbp.configured) {
+      document.getElementById('gbp-content').innerHTML = `<div class="not-configured">Configure Google Business Profile in <a href="/settings">Customer Settings</a>.</div>`;
+    } else if (!gbp.reviews?.length) {
+      document.getElementById('gbp-content').innerHTML = `<div class="empty-state">No reviews fetched.</div>`;
+    } else {
+      document.getElementById('gbp-content').innerHTML = renderReviewList(gbp.reviews);
+    }
+  }
+
+  function renderReviewList(reviews) {
+    return `<div class="review-list">${reviews.map(r => {
+      const ratingClass = r.rating >= 4 ? 'kpi-green' : r.rating >= 3 ? 'kpi-amber' : 'kpi-red';
+      const date = r.created_at ? new Date(r.created_at).toLocaleDateString() : '';
+      return `
+        <div class="review">
+          <div class="review-header">
+            <span class="review-author">${escHtml(r.author || 'Anonymous')}</span>
+            <span class="stars" style="color:${r.rating >= 4 ? '#10b981' : r.rating >= 3 ? '#f59e0b' : '#ef4444'}">${stars(r.rating)}</span>
+            ${date ? `<span class="review-date">${date}</span>` : ''}
+            ${!r.has_reply ? '<span class="unreplied">↩ Needs reply</span>' : ''}
+          </div>
+          ${r.title ? `<div class="review-title">${escHtml(r.title)}</div>` : ''}
+          ${r.comment ? `<div class="review-body">${escHtml(r.comment.slice(0, 200))}${r.comment.length > 200 ? '…' : ''}</div>` : ''}
+          ${r.has_reply && r.existing_reply ? `<div class="review-reply">Reply: ${escHtml(r.existing_reply.slice(0, 160))}${r.existing_reply.length > 160 ? '…' : ''}</div>` : ''}
+        </div>`;
+    }).join('')}</div>`;
+  }
+
+  // ── SEO Insights ──
+  async function loadSeoInsights() {
+    document.getElementById('keywords-table').innerHTML = '<div class="loading">Loading…</div>';
+    document.getElementById('gaps-table').innerHTML = '<div class="loading">Loading…</div>';
+    document.getElementById('backlinks-section').innerHTML = '<div class="loading">Loading…</div>';
+    try {
+      seoData = await fetch(`/customers/${currentCustomerId}/seo-insights`).then(r => r.json());
+      renderSeoInsights();
+    } catch (e) {
+      document.getElementById('seo-not-configured').style.display = 'block';
+      document.getElementById('keywords-table').innerHTML = '';
+      document.getElementById('gaps-table').innerHTML = '';
+      document.getElementById('backlinks-section').innerHTML = '';
+    }
+  }
+
+  function renderSeoInsights() {
+    const d = seoData;
+    document.getElementById('seo-not-configured').style.display = d.available ? 'none' : 'block';
+
+    const prov = d.provider || 'semrush';
+    document.getElementById('seo-provider-badge').innerHTML = `<span class="provider-badge ${prov}">${prov.charAt(0).toUpperCase() + prov.slice(1)}</span>`;
+    document.getElementById('seo-provider-label').textContent = prov === 'semrush' ? 'SEMrush Authority Score' : 'Ahrefs Domain Rating';
+
+    const ov = d.overview || {};
+    const authKey = prov === 'semrush' ? 'authority_score' : 'domain_rating';
+    document.getElementById('seo-authority').textContent = ov[authKey] !== undefined ? ov[authKey] : '—';
+    document.getElementById('seo-keywords').textContent = fmt(ov.organic_keywords);
+    document.getElementById('seo-traffic').textContent  = fmt(ov.organic_traffic);
+    document.getElementById('seo-gaps').textContent     = d.keyword_gaps?.length ?? '—';
+
+    // Keywords table
+    const kws = d.top_keywords || [];
+    if (!kws.length) {
+      document.getElementById('keywords-table').innerHTML = '<div class="empty-state">No keyword data returned — check your API key in Admin Console.</div>';
+    } else {
+      const maxVol = Math.max(...kws.map(k => k.volume || 0), 1);
+      document.getElementById('keywords-table').innerHTML = `
+        <table><thead><tr><th>Keyword</th><th>Position</th><th>Volume</th><th>CPC</th><th>URL</th></tr></thead>
+        <tbody>${kws.map(k => `
+          <tr>
+            <td>${escHtml(k.keyword)}</td>
+            <td><span class="chip ${k.position <= 3 ? 'chip-green' : k.position <= 10 ? 'chip-blue' : 'chip-amber'}">#${k.position}</span></td>
+            <td>
+              ${fmt(k.volume)}
+              <div class="vol-bar"><div class="vol-fill" style="width:${Math.round((k.volume||0)/maxVol*100)}%"></div></div>
+            </td>
+            <td class="col-muted">$${Number(k.cpc||0).toFixed(2)}</td>
+            <td class="col-mono" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml((k.url||'').replace(/^https?:\/\/[^/]+/,''))}</td>
+          </tr>`).join('')}
+        </tbody></table>`;
+    }
+
+    // Keyword gaps table
+    const gaps = d.keyword_gaps || [];
+    if (!gaps.length) {
+      document.getElementById('gaps-table').innerHTML = '<div class="empty-state">No keyword gaps found — either no competitors configured or you rank for all their keywords.</div>';
+    } else {
+      const maxGapVol = Math.max(...gaps.map(g => g.volume || 0), 1);
+      document.getElementById('gaps-table').innerHTML = `
+        <table><thead><tr><th>Keyword</th><th>Volume</th><th>Competitor</th><th>Their Position</th></tr></thead>
+        <tbody class="gap-row">${gaps.map(g => `
+          <tr>
+            <td>${escHtml(g.keyword)}</td>
+            <td>
+              ${fmt(g.volume)}
+              <div class="vol-bar"><div class="vol-fill" style="width:${Math.round((g.volume||0)/maxGapVol*100)}%;background:var(--warn);"></div></div>
+            </td>
+            <td class="col-muted">${escHtml(g.competitor_domain || '—')}</td>
+            <td><span class="chip ${g.position <= 3 ? 'chip-red' : g.position <= 10 ? 'chip-amber' : 'chip-blue'}">#${g.position}</span></td>
+          </tr>`).join('')}
+        </tbody></table>`;
+    }
+
+    // Backlinks
+    const bl = d.backlinks || {};
+    const blKeys = Object.keys(bl);
+    if (!blKeys.length) {
+      document.getElementById('backlinks-section').innerHTML = '<div class="empty-state">No backlink data available.</div>';
+    } else {
+      const rows = blKeys.map(k => `<tr><td class="col-muted">${escHtml(k)}</td><td>${fmt(bl[k])}</td></tr>`).join('');
+      document.getElementById('backlinks-section').innerHTML = `<table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+  }
+
+  function escHtml(str) {
+    return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  loadCustomers();
+</script>
+</body>
+</html>

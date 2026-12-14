@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings — {{APP_NAME}}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080d1a;
+      --surface: #0d1526;
+      --card: #111b30;
+      --border: #1c2d4a;
+      --border-light: #243660;
+      --text: #e8eeff;
+      --text-secondary: #8fa3cc;
+      --text-muted: #516080;
+      --accent: #4b7fff;
+      --accent-hover: #6494ff;
+      --accent-dim: rgba(75,127,255,0.1);
+      --live: #10b981;
+      --live-dim: rgba(16,185,129,0.12);
+      --live-border: rgba(16,185,129,0.35);
+      --warn: #f59e0b;
+      --warn-dim: rgba(245,158,11,0.12);
+      --header-h: 60px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      font-size: 14px;
+    }
+
+    /* ── Header ── */
+    header {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: var(--header-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 16px;
+      z-index: 50;
+    }
+    .header-brand {
+      display: flex; align-items: center; gap: 10px;
+      flex-shrink: 0; text-decoration: none; color: var(--text);
+    }
+    .brand-icon {
+      width: 32px; height: 32px;
+      background: linear-gradient(135deg, var(--accent), #7c5cff);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .brand-icon svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; }
+    .header-sep { width: 1px; height: 24px; background: var(--border); flex-shrink: 0; }
+    .customer-picker {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--card);
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      padding: 6px 10px 6px 12px;
+    }
+    .customer-picker label {
+      font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--accent); white-space: nowrap;
+    }
+    .customer-picker select {
+      background: transparent; color: var(--text);
+      border: none; outline: none; font-size: 13px; font-weight: 600;
+      font-family: inherit; cursor: pointer; padding-right: 4px;
+    }
+    .customer-picker select option { background: #111b30; }
+    .header-spacer { flex: 1; }
+    .header-nav { display: flex; align-items: center; gap: 4px; }
+    .nav-link {
+      display: flex; align-items: center; gap: 6px;
+      color: var(--text-secondary); text-decoration: none;
+      font-size: 13px; font-weight: 500;
+      padding: 6px 11px; border-radius: 8px;
+      transition: color 0.15s, background 0.15s;
+      white-space: nowrap;
+    }
+    .nav-link:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+
+    /* ── Layout ── */
+    .page-body { padding-top: var(--header-h); }
+    main { max-width: 1000px; margin: 0 auto; padding: 28px 24px 80px; }
+
+    /* ── Page title ── */
+    .page-title-row {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+      margin-bottom: 24px; flex-wrap: wrap;
+    }
+    .page-title-row h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+    .page-title-row p { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+
+    /* ── Buttons ── */
+    button, .btn { font-family: inherit; cursor: pointer; }
+    .btn-primary {
+      background: var(--accent); color: #fff; border: none;
+      border-radius: 8px; padding: 9px 18px;
+      font-size: 13px; font-weight: 600; transition: background 0.15s;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      background: rgba(255,255,255,0.05); color: var(--text-secondary);
+      border: 1px solid var(--border); border-radius: 8px; padding: 9px 16px;
+      font-size: 13px; font-weight: 500; transition: background 0.15s, color 0.15s;
+    }
+    .btn-secondary:hover { background: rgba(255,255,255,0.09); color: var(--text); }
+
+    /* ── Card ── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 18px; padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .card-header-left { display: flex; align-items: center; gap: 10px; }
+    .card-icon {
+      width: 32px; height: 32px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .card-icon svg { width: 15px; height: 15px; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .ci-blue { background: rgba(75,127,255,0.12); }
+    .ci-blue svg { stroke: #93c5fd; }
+    .ci-green { background: rgba(16,185,129,0.12); }
+    .ci-green svg { stroke: #34d399; }
+    .ci-purple { background: rgba(167,139,250,0.12); }
+    .ci-purple svg { stroke: #c4b5fd; }
+    .ci-amber { background: rgba(245,158,11,0.12); }
+    .ci-amber svg { stroke: #fbbf24; }
+    .ci-cyan { background: rgba(6,182,212,0.12); }
+    .ci-cyan svg { stroke: #67e8f9; }
+    .card-header h2 { font-size: 14px; font-weight: 700; }
+    .card-header p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    /* ── Form grid ── */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label {
+      font-size: 11px; font-weight: 700; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.06em;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .field input[type="text"],
+    .field input[type="url"],
+    .field input[type="password"],
+    .field input[type="number"],
+    .field select {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s;
+      width: 100%;
+    }
+    .field input:focus,
+    .field select:focus { border-color: var(--accent); }
+    .field select option { background: #111b30; }
+    .badge-set {
+      font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
+      background: var(--live-dim); color: #34d399; border: 1px solid var(--live-border);
+      text-transform: none; letter-spacing: 0;
+    }
+    .badge-unset {
+      font-size: 10px; font-weight: 600; color: var(--text-muted);
+      text-transform: none; letter-spacing: 0;
+    }
+
+    /* ── Flag grid ── */
+    .flag-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px;
+    }
+    .flag-item {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 14px;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .flag-item:hover { border-color: var(--border-light); }
+    .flag-item input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
+    .flag-label { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+    .flag-item input:checked ~ .flag-label { color: var(--text); }
+
+    /* ── Save bar ── */
+    .save-bar {
+      position: sticky; bottom: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+      margin: 0 -24px;
+      z-index: 10;
+    }
+    .save-bar-note { flex: 1; font-size: 12px; color: var(--text-muted); }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed; bottom: 24px; right: 24px;
+      background: var(--card); border: 1px solid var(--border-light);
+      color: var(--text); padding: 12px 18px; border-radius: 12px;
+      font-size: 13px; font-weight: 500;
+      display: none; z-index: 90;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+      max-width: 340px;
+    }
+    .toast.toast-ok { border-color: var(--live-border); }
+    .toast.toast-err { border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<header>
+  <a href="/" class="header-brand">
+    <div class="brand-icon">
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+      </svg>
+    </div>
+    <span class="brand-name">{{APP_NAME}}</span>
+  </a>
+
+  <div class="header-sep"></div>
+
+  <div class="customer-picker">
+    <label for="customer-switcher">Customer</label>
+    <select id="customer-switcher" onchange="onSwitchCustomer(this.value)"></select>
+  </div>
+
+  <div class="header-spacer"></div>
+
+  <nav class="header-nav">
+    <a id="dashboard-link" href="/" class="nav-link">← Dashboard</a>
+    <a id="history-link" href="/history" class="nav-link">Audit Log</a>
+    <a id="reports-link" href="/reports" class="nav-link">Reports</a>
+    <a href="/docs" target="_blank" class="nav-link">API</a>
+    <a href="/auth/logout" class="nav-link">Sign Out</a>
+  </nav>
+</header>
+
+<div class="page-body">
+<main>
+
+  <div class="page-title-row">
+    <div>
+      <h1 id="settings-heading">Customer Settings</h1>
+      <p>Credentials and feature flags saved here apply strictly to this customer and are never shared across tenants.</p>
+    </div>
+    <button class="btn-primary" onclick="saveSettings()">Save Settings</button>
+  </div>
+
+  <!-- Customer profile -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-icon ci-blue">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+        </div>
+        <div>
+          <h2>Customer Profile &amp; Status</h2>
+          <p>Basic info and kill switch</p>
+        </div>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="f-name">Customer Name</label>
+        <input id="f-name" type="text" placeholder="Acme Corp" />
+      </div>
+      <div class="field">
+        <label for="f-website">Website URL</label>
+        <input id="f-website" type="url" placeholder="https://example.com" />
+      </div>
+      <div class="field">
+        <label for="f-industry">Industry</label>
+        <input id="f-industry" type="text" placeholder="B2B SaaS, Dental, E-commerce…" />
+      </div>
+      <div class="field">
+        <label for="f-contact-name">Client Contact Name</label>
+        <input id="f-contact-name" type="text" placeholder="Jane Smith" />
+        <div class="field-hint">Used as the salutation on emailed digest reports.</div>
+      </div>
+      <div class="field">
+        <label for="f-contact-email">Client Contact Email</label>
+        <input id="f-contact-email" type="email" placeholder="jane@clientdomain.com" />
+        <div class="field-hint">Digest reports are emailed here when you click "Send to Client".</div>
+      </div>
+      <div class="field">
+        <label for="f-status">Scheduled Jobs &amp; Agents</label>
+        <select id="f-status">
+          <option value="active">Active</option>
+          <option value="paused">Paused (Kill Switch)</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phase flags -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-icon ci-green">
+          <svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        </div>
+        <div>
+          <h2>Phase Feature Flags</h2>
+          <p>Toggle which agents are live for this customer</p>
+        </div>
+      </div>
+    </div>
+    <div class="flag-grid">
+      <label class="flag-item">
+        <input id="flag-seo_live" type="checkbox" />
+        <span class="flag-label">SEO &amp; Visibility Live (Phase 1)</span>
+      </label>
+      <label class="flag-item">
+        <input id="flag-seo_provider_enabled" type="checkbox" />
+        <span class="flag-label">Semrush / Ahrefs Enabled</span>
+      </label>
+      <label class="flag-item">
+        <input id="flag-wordpress_enabled" type="checkbox" />
+        <span class="flag-label">WordPress CMS Auto-Publish</span>
+      </label>
+      <label class="flag-item">
+        <input id="flag-geo_live" type="checkbox" />
+        <span class="flag-label">GEO / AI Visibility Live</span>
+      </label>
+      <label class="flag-item">
+        <input id="flag-google_ads_live" type="checkbox" />
+        <span class="flag-label">Google Ads Live (Phase 2)</span>
+      </label>
+      <label class="flag-item">
+        <input id="flag-meta_ads_live" type="checkbox" />
+        <span class="flag-label">Meta Ads Live (Phase 3)</span>
+      </label>
+      <label class="flag-item">
+        <input id="flag-content_live" type="checkbox" />
+        <span class="flag-label">Content &amp; Email Live (Phase 5)</span>
+      </label>
+    </div>
+  </div>
+
+  <!-- Google / PageSpeed -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-icon ci-blue">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </div>
+        <div>
+          <h2>Google Search Console, GA4 &amp; PageSpeed</h2>
+          <p>OAuth credentials shared across GSC, GA4, GBP, and PageSpeed</p>
+        </div>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="f-gsc_site_url">GSC Site URL</label>
+        <input id="f-gsc_site_url" type="text" placeholder="https://example.com/" />
+      </div>
+      <div class="field">
+        <label for="f-ga4_property_id">GA4 Property ID</label>
+        <input id="f-ga4_property_id" type="text" placeholder="123456789" />
+      </div>
+
+      <!-- Google OAuth connect -->
+      <div class="field" style="grid-column:1/-1;">
+        <label>Google Account (Search Console + GA4)</label>
+        <div id="google-connect-block" style="display:flex;align-items:center;gap:12px;padding:12px 14px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:8px;flex-wrap:wrap;">
+          <span id="google-connect-status" style="font-size:13px;color:var(--text-secondary);">Not connected</span>
+          <a id="google-connect-btn" href="#" class="btn-secondary" style="text-decoration:none;white-space:nowrap;padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">Connect Google ↗</a>
+          <button id="google-disconnect-btn" onclick="disconnectGoogle()" class="btn-secondary" style="display:none;background:rgba(239,68,68,0.1);color:#f87171;border-color:rgba(239,68,68,0.3);">Disconnect</button>
+          <span style="font-size:11px;color:var(--text-muted);flex-basis:100%;">Requires Google OAuth app credentials in <a href="/admin" style="color:var(--accent);">Admin Console → Google OAuth</a>.</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="f-pagespeed_api_key">
+          PageSpeed Insights API Key
+          <span id="st-pagespeed_api_key"></span>
+        </label>
+        <input id="f-pagespeed_api_key" type="password" placeholder="Optional — 50 req/day free" />
+      </div>
+    </div>
+  </div>
+
+  <!-- WordPress -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-icon ci-purple">
+          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+        </div>
+        <div>
+          <h2>WordPress CMS</h2>
+          <p>On-page write path for title &amp; meta auto-publish</p>
+        </div>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="f-wordpress_base_url">WordPress Base URL</label>
+        <input id="f-wordpress_base_url" type="url" placeholder="https://example.com" />
+      </div>
+      <div class="field">
+        <label for="f-wordpress_username">WordPress Username</label>
+        <input id="f-wordpress_username" type="text" placeholder="admin" />
+      </div>
+      <div class="field">
+        <label for="f-wordpress_app_password">
+          Application Password
+          <span id="st-wordpress_app_password"></span>
+        </label>
+        <input id="f-wordpress_app_password" type="password" placeholder="xxxx-xxxx-xxxx-xxxx" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Reputation -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-icon ci-amber">
+          <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        </div>
+        <div>
+          <h2>Reputation: Google Business Profile &amp; Trustpilot</h2>
+          <p>Review monitoring and reply automation</p>
+        </div>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="f-gbp_account_id">GBP Account ID</label>
+        <input id="f-gbp_account_id" type="text" placeholder="accounts/123456" />
+      </div>
+      <div class="field">
+        <label for="f-gbp_location_id">GBP Location ID</label>
+        <input id="f-gbp_location_id" type="text" placeholder="locations/789012" />
+      </div>
+      <div class="field">
+        <label for="f-gbp_refresh_token">
+          GBP Refresh Token
+          <span id="st-gbp_refresh_token"></span>
+        </label>
+        <input id="f-gbp_refresh_token" type="password" placeholder="Leave blank to keep existing" />
+      </div>
+      <div class="field">
+        <label for="f-trustpilot_business_unit_id">Trustpilot Business Unit ID</label>
+        <input id="f-trustpilot_business_unit_id" type="text" placeholder="uuid" />
+      </div>
+      <div class="field">
+        <label for="f-trustpilot_api_key">
+          Trustpilot API Key
+          <span id="st-trustpilot_api_key"></span>
+        </label>
+        <input id="f-trustpilot_api_key" type="password" placeholder="Leave blank to keep existing" />
+      </div>
+      <div class="field">
+        <label for="f-trustpilot_api_secret">
+          Trustpilot API Secret
+          <span id="st-trustpilot_api_secret"></span>
+        </label>
+        <input id="f-trustpilot_api_secret" type="password" placeholder="Leave blank to keep existing" />
+      </div>
+    </div>
+  </div>
+
+  <!-- HubSpot CRM -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-icon" style="background:linear-gradient(135deg,#ff7a59,#ff5c35);">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </div>
+        <div>
+          <h2>HubSpot CRM</h2>
+          <p>Read-only deal and contact data for the dashboard CRM card</p>
+        </div>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="f-hubspot_api_key">
+          HubSpot Private App Token
+          <span id="st-hubspot_api_key"></span>
+        </label>
+        <input id="f-hubspot_api_key" type="password" placeholder="pat-na1-… leave blank to keep existing" />
+        <div class="field-hint" style="margin-top:4px;font-size:11px;color:var(--muted);">HubSpot → Settings → Integrations → Private Apps → Create app. Needs CRM read scope.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SEO provider + targets -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-icon ci-cyan">
+          <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </div>
+        <div>
+          <h2>SEO Provider &amp; Paid Media Targets</h2>
+          <p>Semrush or Ahrefs credentials plus campaign KPI targets</p>
+        </div>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="f-seo_provider">SEO Provider</label>
+        <select id="f-seo_provider">
+          <option value="semrush">Semrush</option>
+          <option value="ahrefs">Ahrefs</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-semrush_api_key">
+          Semrush API Key
+          <span id="st-semrush_api_key"></span>
+        </label>
+        <input id="f-semrush_api_key" type="password" placeholder="Leave blank to keep existing" />
+      </div>
+      <div class="field">
+        <label for="f-ahrefs_api_key">
+          Ahrefs API Key
+          <span id="st-ahrefs_api_key"></span>
+        </label>
+        <input id="f-ahrefs_api_key" type="password" placeholder="Leave blank to keep existing" />
+      </div>
+      <div class="field">
+        <label for="f-seo_competitor_domains">Competitor Domains</label>
+        <input id="f-seo_competitor_domains" type="text" placeholder="competitor1.com, competitor2.com" />
+      </div>
+      <div class="field">
+        <label for="f-google_ads_customer_id">Google Ads Customer ID</label>
+        <input id="f-google_ads_customer_id" type="text" placeholder="123-456-7890" />
+      </div>
+      <div class="field">
+        <label for="f-meta_ad_account_id">Meta Ad Account ID</label>
+        <input id="f-meta_ad_account_id" type="text" placeholder="act_123456789" />
+      </div>
+      <div class="field">
+        <label for="f-target_cpa">Target CPA (USD)</label>
+        <input id="f-target_cpa" type="number" step="0.01" placeholder="e.g. 45.00" />
+      </div>
+      <div class="field">
+        <label for="f-target_roas">Target ROAS</label>
+        <input id="f-target_roas" type="number" step="0.1" placeholder="e.g. 3.5" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Sticky save bar -->
+  <div class="save-bar">
+    <span class="save-bar-note">Changes apply only to the selected customer tenant.</span>
+    <button class="btn-secondary" onclick="loadCustomerSettings()">Discard Changes</button>
+    <button class="btn-primary" onclick="saveSettings()">Save Settings</button>
+  </div>
+
+</main>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  const FLAGS = ['seo_live', 'seo_provider_enabled', 'wordpress_enabled', 'geo_live', 'google_ads_live', 'meta_ads_live', 'content_live'];
+  const TEXT_FIELDS = [
+    'gsc_site_url', 'ga4_property_id', 'google_client_id', 'seo_provider', 'seo_competitor_domains',
+    'wordpress_base_url', 'wordpress_username', 'gbp_account_id', 'gbp_location_id',
+    'trustpilot_business_unit_id', 'google_ads_customer_id', 'meta_ad_account_id'
+  ];
+  const SECRET_FIELDS = [
+    'google_client_secret', 'google_refresh_token', 'pagespeed_api_key', 'wordpress_app_password',
+    'gbp_refresh_token', 'trustpilot_api_key', 'trustpilot_api_secret', 'semrush_api_key', 'ahrefs_api_key',
+    'hubspot_api_key'
+  ];
+
+  let activeCustomerId = getInitialCustomerId();
+
+  function getInitialCustomerId() {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = parseInt(params.get('customer_id') || '', 10);
+    if (fromUrl > 0) return fromUrl;
+    const fromStorage = parseInt(localStorage.getItem('selectedCustomerId') || '', 10);
+    return fromStorage > 0 ? fromStorage : 1;
+  }
+
+  function setActiveCustomerId(id) {
+    activeCustomerId = parseInt(id, 10);
+    localStorage.setItem('selectedCustomerId', String(activeCustomerId));
+    const url = new URL(window.location.href);
+    url.searchParams.set('customer_id', String(activeCustomerId));
+    window.history.replaceState({}, '', url.toString());
+    document.getElementById('dashboard-link').href = `/?customer_id=${activeCustomerId}`;
+    document.getElementById('history-link').href = `/history?customer_id=${activeCustomerId}`;
+    document.getElementById('reports-link').href = `/reports?customer_id=${activeCustomerId}`;
+  }
+
+  let toastTimer;
+  function showToast(msg, type = 'ok') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = `toast toast-${type}`;
+    t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = 'none'; }, 3500);
+  }
+
+  async function loadSwitcher() {
+    const customers = await fetch('/customers').then(r => r.json());
+    if (!customers.some(c => c.id === activeCustomerId) && customers.length) {
+      activeCustomerId = customers[0].id;
+    }
+    setActiveCustomerId(activeCustomerId);
+    const sel = document.getElementById('customer-switcher');
+    sel.innerHTML = customers.map(c =>
+      `<option value="${c.id}" ${c.id === activeCustomerId ? 'selected' : ''}>${c.name}</option>`
+    ).join('');
+  }
+
+  async function onSwitchCustomer(id) {
+    setActiveCustomerId(id);
+    await loadCustomerSettings();
+  }
+
+  async function loadCustomerSettings() {
+    const cfg = await fetch(`/customers/${activeCustomerId}/settings`).then(r => r.json());
+    document.getElementById('settings-heading').textContent = `${cfg.customer_name} — Settings`;
+    document.getElementById('f-name').value = cfg.customer_name || '';
+    document.getElementById('f-website').value = cfg.website_url || '';
+    document.getElementById('f-industry').value = cfg.industry || '';
+    document.getElementById('f-contact-name').value = cfg.contact_name || '';
+    document.getElementById('f-contact-email').value = cfg.contact_email || '';
+    document.getElementById('f-status').value = cfg.status || 'active';
+
+    for (const fl of FLAGS) {
+      document.getElementById(`flag-${fl}`).checked = Boolean(cfg[fl]);
+    }
+    for (const tf of TEXT_FIELDS) {
+      const el = document.getElementById(`f-${tf}`);
+      if (el) el.value = cfg[tf] || '';
+    }
+    document.getElementById('f-target_cpa').value = cfg.target_cpa ?? '';
+    document.getElementById('f-target_roas').value = cfg.target_roas ?? '';
+
+    for (const sf of SECRET_FIELDS) {
+      const inp = document.getElementById(`f-${sf}`);
+      const badge = document.getElementById(`st-${sf}`);
+      if (!inp || !badge) continue;
+      const isConfigured = Boolean(cfg[`${sf}_configured`]);
+      inp.value = cfg[sf] || '';
+      badge.innerHTML = isConfigured
+        ? '<span class="badge-set">Configured</span>'
+        : '<span class="badge-unset">Not set</span>';
+    }
+
+    // Google OAuth status
+    document.getElementById('google-connect-btn').href = `/auth/google/connect?customer_id=${activeCustomerId}`;
+    updateGoogleConnectUI(Boolean(cfg.google_refresh_token_configured));
+  }
+
+  async function saveSettings() {
+    const payload = {
+      name: document.getElementById('f-name').value.trim(),
+      website_url: document.getElementById('f-website').value.trim(),
+      industry: document.getElementById('f-industry').value.trim() || null,
+      status: document.getElementById('f-status').value,
+      contact_name: document.getElementById('f-contact-name').value.trim() || null,
+      contact_email: document.getElementById('f-contact-email').value.trim() || null,
+    };
+    for (const fl of FLAGS) {
+      payload[fl] = document.getElementById(`flag-${fl}`).checked;
+    }
+    for (const tf of TEXT_FIELDS) {
+      const el = document.getElementById(`f-${tf}`);
+      if (el) payload[tf] = el.value.trim();
+    }
+    const cpaVal = document.getElementById('f-target_cpa').value;
+    const roasVal = document.getElementById('f-target_roas').value;
+    payload.target_cpa = cpaVal !== '' ? parseFloat(cpaVal) : null;
+    payload.target_roas = roasVal !== '' ? parseFloat(roasVal) : null;
+
+    for (const sf of SECRET_FIELDS) {
+      const v = document.getElementById(`f-${sf}`).value.trim();
+      if (v && !v.startsWith('••••')) {
+        payload[sf] = v;
+      }
+    }
+
+    const res = await fetch(`/customers/${activeCustomerId}/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      showToast('Error saving settings', 'err');
+      return;
+    }
+    showToast('Settings saved!', 'ok');
+    await loadSwitcher();
+    await loadCustomerSettings();
+  }
+
+  // ── Google OAuth connect/disconnect ──────────────────────────────────────
+  function updateGoogleConnectUI(isConnected) {
+    const status = document.getElementById('google-connect-status');
+    const btn    = document.getElementById('google-connect-btn');
+    const disc   = document.getElementById('google-disconnect-btn');
+    if (isConnected) {
+      status.textContent = '✓ Google account connected';
+      status.style.color = 'var(--live)';
+      btn.style.display = 'none';
+      disc.style.display = 'inline-flex';
+    } else {
+      status.textContent = 'Not connected';
+      status.style.color = 'var(--text-secondary)';
+      btn.href = `/auth/google/connect?customer_id=${activeCustomerId}`;
+      btn.style.display = 'inline-flex';
+      disc.style.display = 'none';
+    }
+  }
+
+  async function disconnectGoogle() {
+    if (!confirm('Disconnect Google account for this customer?')) return;
+    await fetch(`/customers/${activeCustomerId}/settings/secret/google_refresh_token`, { method: 'DELETE' });
+    await loadCustomerSettings();
+    showToast('Google account disconnected.');
+  }
+
+  (async function init() {
+    // Handle OAuth return params
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('google_connected') === '1') {
+      showToast('Google account connected successfully!', 'ok');
+      // Clean the URL
+      urlParams.delete('google_connected');
+      window.history.replaceState({}, '', '/settings?' + urlParams.toString());
+    } else if (urlParams.get('google_error')) {
+      const err = urlParams.get('google_error');
+      showToast(`Google connect failed: ${err.replace(/_/g, ' ')}`, 'err');
+      urlParams.delete('google_error');
+      window.history.replaceState({}, '', '/settings?' + urlParams.toString());
+    }
+    await loadSwitcher();
+    await loadCustomerSettings();
+  })();
+</script>
+</body>
+</html>
