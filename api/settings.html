@@ -607,6 +607,39 @@
     </div>
   </div>
 
+  <!-- Client Portal Access -->
+  <div class="settings-block">
+    <div class="block-header">
+      <h2>Client Portal Access</h2>
+      <p>Give this client a read-only login to view their own KPI dashboard, channels, KPI history, and proposals.</p>
+    </div>
+    <div class="block-body">
+      <div class="field">
+        <label for="f-portal-enabled">Portal Access</label>
+        <select id="f-portal-enabled">
+          <option value="true">Enabled — client can log in</option>
+          <option value="false">Disabled — block client access</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-portal-username">Portal Username</label>
+        <input id="f-portal-username" type="text" placeholder="e.g. acme-client" autocomplete="off" />
+        <div class="field-hint">The username the client will use to log into <strong>/portal/login</strong>.</div>
+      </div>
+      <div class="field">
+        <label for="f-portal-password">New Password</label>
+        <input id="f-portal-password" type="password" placeholder="Leave blank to keep existing password" autocomplete="new-password" />
+        <div class="field-hint">Min 8 characters. Leave blank to keep the current password unchanged.</div>
+      </div>
+      <div id="portal-link-row" style="display:none; margin-top:0.75rem; padding:0.75rem 1rem; background:rgba(37,99,235,0.08); border-radius:8px; font-size:0.85rem; color:#94a3b8;">
+        Portal URL: <a id="portal-url-link" href="/portal/login" target="_blank" style="color:#60a5fa;">/portal/login</a>
+        &nbsp;·&nbsp; Username: <strong id="portal-username-display" style="color:#e2e8f0;"></strong>
+      </div>
+      <button class="btn-secondary" style="margin-top:0.75rem;" onclick="savePortalCredentials()">Save Portal Credentials</button>
+      <span id="portal-save-status" style="font-size:0.82rem;margin-left:0.75rem;"></span>
+    </div>
+  </div>
+
   <!-- Sticky save bar -->
   <div class="save-bar">
     <span class="save-bar-note">Changes apply only to the selected customer tenant.</span>
@@ -694,6 +727,18 @@
     document.getElementById('f-alert-pending').value = cfg.alert_pending_max ?? '';
     document.getElementById('f-status').value = cfg.status || 'active';
 
+    // Portal access
+    document.getElementById('f-portal-enabled').value = cfg.portal_enabled ? 'true' : 'false';
+    document.getElementById('f-portal-username').value = cfg.portal_username || '';
+    document.getElementById('f-portal-password').value = '';
+    if (cfg.portal_username) {
+      document.getElementById('portal-link-row').style.display = 'block';
+      document.getElementById('portal-username-display').textContent = cfg.portal_username;
+    } else {
+      document.getElementById('portal-link-row').style.display = 'none';
+    }
+    document.getElementById('portal-save-status').textContent = '';
+
     for (const fl of FLAGS) {
       document.getElementById(`flag-${fl}`).checked = Boolean(cfg[fl]);
     }
@@ -764,6 +809,35 @@
     showToast('Settings saved!', 'ok');
     await loadSwitcher();
     await loadCustomerSettings();
+  }
+
+  // ── Client Portal credentials ───────────────────────────────────────────
+  async function savePortalCredentials() {
+    const username = document.getElementById('f-portal-username').value.trim();
+    const password = document.getElementById('f-portal-password').value;
+    const enabled  = document.getElementById('f-portal-enabled').value === 'true';
+    const status   = document.getElementById('portal-save-status');
+
+    if (!username) { status.textContent = '⚠ Username is required.'; status.style.color = '#f87171'; return; }
+    if (!password) { status.textContent = '⚠ Password is required.'; status.style.color = '#f87171'; return; }
+    if (password.length < 8) { status.textContent = '⚠ Password must be at least 8 characters.'; status.style.color = '#f87171'; return; }
+
+    status.textContent = 'Saving…'; status.style.color = '#94a3b8';
+    try {
+      const res = await fetch(`/customers/${activeCustomerId}/portal-credentials`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, enabled }),
+      });
+      const data = await res.json();
+      if (!res.ok) { status.textContent = '✗ ' + (data.detail || 'Error'); status.style.color = '#f87171'; return; }
+      status.textContent = '✓ Saved! Client can now log in at /portal/login'; status.style.color = '#4ade80';
+      document.getElementById('portal-link-row').style.display = 'block';
+      document.getElementById('portal-username-display').textContent = username;
+      document.getElementById('f-portal-password').value = '';
+    } catch (e) {
+      status.textContent = '✗ Network error'; status.style.color = '#f87171';
+    }
   }
 
   // ── Google OAuth connect/disconnect ──────────────────────────────────────

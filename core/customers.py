@@ -221,6 +221,8 @@ def get_customer_integrations(customer_id: int) -> dict[str, Any]:
             "alert_reputation_min": c.alert_reputation_min,
             "alert_seo_drop": c.alert_seo_drop,
             "alert_pending_max": c.alert_pending_max,
+            "portal_enabled": bool(c.portal_enabled),
+            "portal_username": c.portal_username,
             "phase_flags": flags,
             **flags,
         }

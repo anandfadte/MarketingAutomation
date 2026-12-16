@@ -33,6 +33,10 @@ class Customer(Base):
     alert_seo_drop: Mapped[int | None] = mapped_column(Integer, nullable=True)
     alert_pending_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_alert_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Client portal access
+    portal_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    portal_username: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True)
+    portal_password_hash: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 

@@ -230,7 +230,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-_PUBLIC_PATHS = {"/login", "/auth/login", "/auth/logout", "/webhooks/telegram", "/health", "/reports/shared", "/auth/google/connect", "/auth/google/callback"}
+_PUBLIC_PATHS = {"/login", "/auth/login", "/auth/logout", "/webhooks/telegram", "/health", "/reports/shared", "/auth/google/connect", "/auth/google/callback",
+                "/portal/login", "/portal/auth/login", "/portal/auth/logout"}
 _HTML_ROUTES = {"/", "/settings", "/history", "/reports", "/reports/client", "/admin", "/insights"}
 
 
@@ -250,7 +251,7 @@ async def agency_auth_middleware(request: Request, call_next):
         return await call_next(request)
 
     path = request.url.path
-    if path in _PUBLIC_PATHS:
+    if path in _PUBLIC_PATHS or path.startswith("/portal/"):
         return await call_next(request)
 
     user = _extract_session_user(request)
@@ -1861,3 +1862,240 @@ def get_audit_logs(
         end_date=end_date,
         limit=limit,
     )
+
+
+# ======================================================================
+# CLIENT PORTAL  — /portal/*
+# ======================================================================
+_PORTAL_COOKIE = "leap_portal_session"
+
+
+def _portal_customer_id(request: Request) -> int | None:
+    """Extract customer_id from the portal session cookie. Returns None if invalid."""
+    token = request.cookies.get(_PORTAL_COOKIE)
+    if not token:
+        return None
+    payload = verify_session_token(token)
+    if not payload:
+        return None
+    try:
+        return int(payload["sub"])
+    except (KeyError, ValueError):
+        return None
+
+
+def _require_portal(request: Request) -> int:
+    cid = _portal_customer_id(request)
+    if cid is None:
+        raise HTTPException(status_code=401, detail="Portal session required.")
+    return cid
+
+
+# ── Static pages ──────────────────────────────────────────────────────
+
+@app.get("/portal/login", response_class=HTMLResponse, include_in_schema=False)
+def portal_login_page():
+    return _render_html_page("portal_login.html")
+
+
+@app.get("/portal/dashboard", response_class=HTMLResponse, include_in_schema=False)
+def portal_dashboard_page(request: Request):
+    if _portal_customer_id(request) is None:
+        return RedirectResponse(url="/portal/login", status_code=302)
+    return _render_html_page("portal.html")
+
+
+@app.get("/portal", include_in_schema=False)
+def portal_root(request: Request):
+    if _portal_customer_id(request) is not None:
+        return RedirectResponse(url="/portal/dashboard", status_code=302)
+    return RedirectResponse(url="/portal/login", status_code=302)
+
+
+# ── Auth ──────────────────────────────────────────────────────────────
+
+class PortalLoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/portal/auth/login")
+def portal_login(body: PortalLoginRequest) -> JSONResponse:
+    from core.auth import verify_password, create_session_token
+    with get_db() as db:
+        from db.models import Customer
+        from sqlalchemy import select
+        cust = db.scalars(
+            select(Customer).where(Customer.portal_username == body.username.strip())
+        ).first()
+        if cust is None or not cust.portal_enabled:
+            raise HTTPException(status_code=401, detail="Invalid username or password.")
+        if not cust.portal_password_hash:
+            raise HTTPException(status_code=401, detail="Portal access not configured.")
+        if not verify_password(body.password, cust.portal_password_hash):
+            raise HTTPException(status_code=401, detail="Invalid username or password.")
+        token = create_session_token(str(cust.id), ttl_hours=24)
+        resp = JSONResponse(content={"authenticated": True, "customer_id": cust.id})
+        resp.set_cookie(key=_PORTAL_COOKIE, value=token, httponly=True, samesite="lax", secure=False, max_age=86400)
+        return resp
+
+
+@app.post("/portal/auth/logout")
+def portal_logout() -> JSONResponse:
+    resp = JSONResponse(content={"authenticated": False})
+    resp.delete_cookie(key=_PORTAL_COOKIE)
+    return resp
+
+
+# ── API data endpoints (requires portal session) ───────────────────────
+
+@app.get("/portal/api/overview")
+def portal_overview(request: Request) -> dict[str, Any]:
+    customer_id = _require_portal(request)
+    from core.customers import get_customer_integrations
+    from db.models import Customer, CustomerMetricsSnapshot, ProposalRecord
+    from sqlalchemy import desc, select
+    with get_db() as db:
+        cust = db.get(Customer, customer_id)
+        if cust is None:
+            raise HTTPException(status_code=404, detail="Customer not found.")
+        cfg = get_customer_integrations(customer_id)
+
+        # Latest snapshot
+        snap = db.scalars(
+            select(CustomerMetricsSnapshot)
+            .where(CustomerMetricsSnapshot.customer_id == customer_id)
+            .order_by(desc(CustomerMetricsSnapshot.snapshot_date))
+        ).first()
+
+        # Pending proposals
+        pending_count = db.query(ProposalRecord).filter(
+            ProposalRecord.customer_id == customer_id,
+            ProposalRecord.status == "pending",
+        ).count()
+
+        # Health score (same algo as alerts.py)
+        def _health(s, pending, status):
+            score = 100
+            if status == "paused": score -= 25
+            if s is None or s.seo_authority is None: score -= 20
+            elif s.seo_authority < 20: score -= 10
+            if s and s.reputation_avg is not None and s.reputation_avg < 4.0: score -= 10
+            if pending > 5: score -= 15
+            elif pending > 2: score -= 7
+            return max(0, min(100, score))
+
+        health = _health(snap, pending_count, cust.status)
+        flags = {k: bool(cfg.get(k)) for k in ("seo_live", "google_ads_live", "meta_ads_live", "content_live", "geo_live", "seo_provider_enabled", "wordpress_enabled")}
+
+        return {
+            "customer_id": customer_id,
+            "customer_name": cust.name,
+            "portal_username": cust.portal_username,
+            "website_url": cust.website_url or "",
+            "industry": cust.industry or "",
+            "status": cust.status,
+            "health_score": health,
+            "seo_authority": snap.seo_authority if snap else None,
+            "reputation_avg": snap.reputation_avg if snap else None,
+            "organic_keywords": snap.organic_keywords if snap else None,
+            "organic_traffic": snap.organic_traffic if snap else None,
+            "review_count": snap.review_count if snap else None,
+            "last_snapshot_date": str(snap.snapshot_date) if snap and snap.snapshot_date else None,
+            "pending_proposals": pending_count,
+            "flags": flags,
+        }
+
+
+@app.get("/portal/api/metrics-history")
+def portal_metrics_history(request: Request, limit: int = Query(30, ge=1, le=90)) -> list[dict[str, Any]]:
+    customer_id = _require_portal(request)
+    from db.models import CustomerMetricsSnapshot
+    from sqlalchemy import desc, select
+    with get_db() as db:
+        rows = db.scalars(
+            select(CustomerMetricsSnapshot)
+            .where(CustomerMetricsSnapshot.customer_id == customer_id)
+            .order_by(desc(CustomerMetricsSnapshot.snapshot_date))
+            .limit(limit)
+        ).all()
+        return [
+            {
+                "snapshot_date": str(r.snapshot_date) if r.snapshot_date else None,
+                "seo_authority": r.seo_authority,
+                "reputation_avg": r.reputation_avg,
+                "organic_keywords": r.organic_keywords,
+                "organic_traffic": r.organic_traffic,
+                "review_count": r.review_count,
+            }
+            for r in rows
+        ]
+
+
+@app.get("/portal/api/proposals")
+def portal_proposals(request: Request) -> list[dict[str, Any]]:
+    customer_id = _require_portal(request)
+    from db.models import ProposalRecord
+    from sqlalchemy import desc, select
+    with get_db() as db:
+        rows = db.scalars(
+            select(ProposalRecord)
+            .where(ProposalRecord.customer_id == customer_id)
+            .order_by(desc(ProposalRecord.created_at))
+            .limit(50)
+        ).all()
+        return [
+            {
+                "id": r.id,
+                "title": r.title,
+                "description": r.description,
+                "status": r.status,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+                "decided_at": r.decided_at.isoformat() if r.decided_at else None,
+            }
+            for r in rows
+        ]
+
+
+# ── Agency: manage portal credentials per customer ─────────────────────
+
+class PortalCredentialsRequest(BaseModel):
+    username: str
+    password: str
+    enabled: bool = True
+
+
+@app.put("/customers/{customer_id}/portal-credentials")
+def set_portal_credentials(customer_id: int, body: PortalCredentialsRequest) -> dict[str, Any]:
+    """Agency admin: set/reset client portal login credentials for a customer."""
+    from core.auth import hash_password
+    from db.models import Customer
+    with get_db() as db:
+        cust = db.get(Customer, customer_id)
+        if cust is None:
+            raise HTTPException(status_code=404, detail=f"Customer {customer_id} not found.")
+        username = body.username.strip()
+        if not username:
+            raise HTTPException(status_code=400, detail="Username cannot be empty.")
+        # Check uniqueness across other customers
+        from sqlalchemy import select
+        conflict = db.scalars(
+            select(Customer).where(Customer.portal_username == username, Customer.id != customer_id)
+        ).first()
+        if conflict:
+            raise HTTPException(status_code=409, detail=f"Username '{username}' is already in use by another customer.")
+        cust.portal_username = username
+        cust.portal_password_hash = hash_password(body.password)
+        cust.portal_enabled = body.enabled
+        db.flush()
+        log_event(
+            event_type="portal_credentials_updated",
+            customer_id=customer_id,
+            client_id=f"customer-{customer_id}",
+            agent_name="system",
+            actor="agency_admin",
+            summary=f"[{cust.name}] Client portal credentials updated. Enabled: {body.enabled}.",
+            details={"portal_username": username, "portal_enabled": body.enabled},
+        )
+        return {"customer_id": customer_id, "portal_username": username, "portal_enabled": cust.portal_enabled,
+                "portal_url": f"/portal/login"}
