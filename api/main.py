@@ -187,6 +187,12 @@ async def lifespan(app: FastAPI):
                 id="daily_kpi_snapshots",
                 replace_existing=True,
             )
+            _scheduler.add_job(
+                _run_daily_alert_checks,
+                CronTrigger.from_crontab("15 6 * * *"),  # 06:15 UTC — after snapshots
+                id="daily_alert_checks",
+                replace_existing=True,
+            )
             from agents.review_reply_agent import run_review_reply_check_for_all_customers
             _scheduler.add_job(
                 run_review_reply_check_for_all_customers,
@@ -292,6 +298,10 @@ class CustomerSettingsUpdateRequest(BaseModel):
     status: Literal["active", "paused"] | None = None
     contact_email: str | None = None
     contact_name: str | None = None
+    alert_health_min: int | None = None
+    alert_reputation_min: float | None = None
+    alert_seo_drop: int | None = None
+    alert_pending_max: int | None = None
 
     seo_live: bool | None = None
     google_ads_live: bool | None = None
@@ -993,8 +1003,10 @@ def get_customer_settings_endpoint(customer_id: int) -> dict[str, Any]:
 def save_customer_settings_endpoint(customer_id: int, body: CustomerSettingsUpdateRequest) -> dict[str, Any]:
     try:
         updates = body.model_dump(exclude_unset=True)
-        # Route contact fields to the Customer table, not CustomerIntegration
-        customer_fields = {k: updates.pop(k) for k in ("name", "website_url", "industry", "status", "contact_email", "contact_name") if k in updates}
+        # Route contact + alert fields to the Customer table, not CustomerIntegration
+        _customer_keys = ("name", "website_url", "industry", "status", "contact_email", "contact_name",
+                          "alert_health_min", "alert_reputation_min", "alert_seo_drop", "alert_pending_max")
+        customer_fields = {k: updates.pop(k) for k in _customer_keys if k in updates}
         if customer_fields:
             update_customer(customer_id, **customer_fields)
         saved = update_customer_integrations(customer_id, updates)
@@ -1315,6 +1327,24 @@ def _run_daily_kpi_snapshots() -> None:
     for c in list_customers():
         if c.get("status") == "active":
             _record_kpi_snapshot(c["id"])
+
+
+def _run_daily_alert_checks() -> None:
+    """Scheduled: check KPI alert thresholds for all active customers (runs after kpi snapshots)."""
+    from core.alerts import run_alert_check_for_all_customers
+    from db.database import get_db
+    with get_db() as db:
+        run_alert_check_for_all_customers(db)
+
+
+@app.post("/customers/{customer_id}/alerts/check")
+def trigger_alert_check(customer_id: int) -> dict[str, Any]:
+    """Manually trigger KPI alert check for one customer (useful for testing thresholds)."""
+    _check_customer_exists(customer_id)
+    from core.alerts import check_and_send_alerts
+    from db.database import get_db
+    with get_db() as db:
+        return check_and_send_alerts(customer_id, db)
 
 
 @app.get("/customers/{customer_id}/review-replies")

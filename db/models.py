@@ -27,6 +27,12 @@ class Customer(Base):
     status: Mapped[str] = mapped_column(String(32), default="active", index=True)  # active | paused
     contact_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     contact_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Alert thresholds (None = disabled)
+    alert_health_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    alert_reputation_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    alert_seo_drop: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    alert_pending_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_alert_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 

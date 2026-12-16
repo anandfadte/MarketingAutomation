@@ -62,6 +62,10 @@ def _customer_to_dict(c: Customer) -> dict[str, Any]:
         "status": c.status,
         "contact_email": c.contact_email,
         "contact_name": c.contact_name,
+        "alert_health_min": c.alert_health_min,
+        "alert_reputation_min": c.alert_reputation_min,
+        "alert_seo_drop": c.alert_seo_drop,
+        "alert_pending_max": c.alert_pending_max,
         "created_at": c.created_at.isoformat() if c.created_at else None,
         "updated_at": c.updated_at.isoformat() if c.updated_at else None,
     }
@@ -133,6 +137,9 @@ def create_customer(*, name: str, website_url: str, industry: str | None = None,
         return _customer_to_dict(customer)
 
 
+_UNSET = object()
+
+
 def update_customer(
     customer_id: int,
     *,
@@ -142,8 +149,12 @@ def update_customer(
     status: str | None = None,
     contact_email: str | None = None,
     contact_name: str | None = None,
+    alert_health_min=_UNSET,
+    alert_reputation_min=_UNSET,
+    alert_seo_drop=_UNSET,
+    alert_pending_max=_UNSET,
 ) -> dict[str, Any]:
-    """Update top-level customer fields (name, website_url, industry, status, contact)."""
+    """Update top-level customer fields (name, website_url, industry, status, contact, alerts)."""
     with get_db() as db:
         c = db.get(Customer, customer_id)
         if c is None:
@@ -162,6 +173,14 @@ def update_customer(
             c.contact_email = contact_email.strip() or None
         if contact_name is not None:
             c.contact_name = contact_name.strip() or None
+        if alert_health_min is not _UNSET:
+            c.alert_health_min = int(alert_health_min) if alert_health_min not in (None, "") else None
+        if alert_reputation_min is not _UNSET:
+            c.alert_reputation_min = float(alert_reputation_min) if alert_reputation_min not in (None, "") else None
+        if alert_seo_drop is not _UNSET:
+            c.alert_seo_drop = int(alert_seo_drop) if alert_seo_drop not in (None, "") else None
+        if alert_pending_max is not _UNSET:
+            c.alert_pending_max = int(alert_pending_max) if alert_pending_max not in (None, "") else None
         c.updated_at = datetime.now(timezone.utc)
         db.flush()
         return _customer_to_dict(c)
@@ -198,6 +217,10 @@ def get_customer_integrations(customer_id: int) -> dict[str, Any]:
             "status": c.status,
             "contact_email": c.contact_email,
             "contact_name": c.contact_name,
+            "alert_health_min": c.alert_health_min,
+            "alert_reputation_min": c.alert_reputation_min,
+            "alert_seo_drop": c.alert_seo_drop,
+            "alert_pending_max": c.alert_pending_max,
             "phase_flags": flags,
             **flags,
         }

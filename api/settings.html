@@ -316,8 +316,35 @@
         <input id="f-contact-email" type="email" placeholder="jane@clientdomain.com" />
         <div class="field-hint">Digest reports are emailed here when you click "Send to Client".</div>
       </div>
+      <div class="field" style="margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid #e5e7eb;">
+        <label style="font-weight:700;font-size:0.95rem;color:#111827;">Alert Thresholds</label>
+        <div class="field-hint" style="margin-bottom:1rem;">Set to empty / 0 to disable an alert. Alerts are sent via Telegram with a 24-hour cooldown per customer.</div>
+      </div>
       <div class="field">
-        <label for="f-status">Scheduled Jobs &amp; Agents</label>
+        <label for="f-alert-health">Health Score minimum</label>
+        <input id="f-alert-health" type="number" min="0" max="100" placeholder="e.g. 60 — alert if score drops below this" />
+        <div class="field-hint">Range 0–100. Alert fires when health score falls below this value.</div>
+      </div>
+      <div class="field">
+        <label for="f-alert-reputation">Reputation minimum ★</label>
+        <input id="f-alert-reputation" type="number" min="0" max="5" step="0.1" placeholder="e.g. 4.0 — alert if rating drops below this" />
+        <div class="field-hint">Range 0.0–5.0. Alert fires when average review rating falls below this value.</div>
+      </div>
+      <div class="field">
+        <label for="f-alert-seo-drop">SEO Authority drop (points)</label>
+        <input id="f-alert-seo-drop" type="number" min="0" placeholder="e.g. 5 — alert if authority drops by this many points week-on-week" />
+        <div class="field-hint">Alert fires when SEO authority drops by this many points compared to last week.</div>
+      </div>
+      <div class="field">
+        <label for="f-alert-pending">Pending proposals maximum</label>
+        <input id="f-alert-pending" type="number" min="0" placeholder="e.g. 5 — alert if more than this many proposals are pending" />
+        <div class="field-hint">Alert fires when pending proposals awaiting approval exceed this count.</div>
+      </div>
+      <div class="field" style="margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid #e5e7eb;">
+        <label style="font-weight:700;font-size:0.95rem;color:#111827;">Scheduled Jobs &amp; Agents</label>
+      </div>
+      <div class="field">
+        <label for="f-status">Status</label>
         <select id="f-status">
           <option value="active">Active</option>
           <option value="paused">Paused (Kill Switch)</option>
@@ -661,6 +688,10 @@
     document.getElementById('f-industry').value = cfg.industry || '';
     document.getElementById('f-contact-name').value = cfg.contact_name || '';
     document.getElementById('f-contact-email').value = cfg.contact_email || '';
+    document.getElementById('f-alert-health').value = cfg.alert_health_min ?? '';
+    document.getElementById('f-alert-reputation').value = cfg.alert_reputation_min ?? '';
+    document.getElementById('f-alert-seo-drop').value = cfg.alert_seo_drop ?? '';
+    document.getElementById('f-alert-pending').value = cfg.alert_pending_max ?? '';
     document.getElementById('f-status').value = cfg.status || 'active';
 
     for (const fl of FLAGS) {
@@ -697,6 +728,10 @@
       status: document.getElementById('f-status').value,
       contact_name: document.getElementById('f-contact-name').value.trim() || null,
       contact_email: document.getElementById('f-contact-email').value.trim() || null,
+      alert_health_min: document.getElementById('f-alert-health').value !== '' ? parseInt(document.getElementById('f-alert-health').value) : null,
+      alert_reputation_min: document.getElementById('f-alert-reputation').value !== '' ? parseFloat(document.getElementById('f-alert-reputation').value) : null,
+      alert_seo_drop: document.getElementById('f-alert-seo-drop').value !== '' ? parseInt(document.getElementById('f-alert-seo-drop').value) : null,
+      alert_pending_max: document.getElementById('f-alert-pending').value !== '' ? parseInt(document.getElementById('f-alert-pending').value) : null,
     };
     for (const fl of FLAGS) {
       payload[fl] = document.getElementById(`flag-${fl}`).checked;
