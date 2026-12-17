@@ -2046,12 +2046,12 @@ def portal_proposals(request: Request) -> list[dict[str, Any]]:
         ).all()
         return [
             {
-                "id": r.id,
+                "id": r.proposal_id,
                 "title": r.title,
-                "description": r.description,
+                "description": r.summary,
                 "status": r.status,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
-                "decided_at": r.decided_at.isoformat() if r.decided_at else None,
+                "decided_by": r.decided_by,
             }
             for r in rows
         ]
@@ -2087,15 +2087,19 @@ def set_portal_credentials(customer_id: int, body: PortalCredentialsRequest) -> 
         cust.portal_username = username
         cust.portal_password_hash = hash_password(body.password)
         cust.portal_enabled = body.enabled
+        cust_name = cust.name
         db.flush()
+    try:
         log_event(
             event_type="portal_credentials_updated",
             customer_id=customer_id,
             client_id=f"customer-{customer_id}",
             agent_name="system",
             actor="agency_admin",
-            summary=f"[{cust.name}] Client portal credentials updated. Enabled: {body.enabled}.",
+            summary=f"[{cust_name}] Client portal credentials updated. Enabled: {body.enabled}.",
             details={"portal_username": username, "portal_enabled": body.enabled},
         )
-        return {"customer_id": customer_id, "portal_username": username, "portal_enabled": cust.portal_enabled,
-                "portal_url": f"/portal/login"}
+    except Exception:
+        pass
+    return {"customer_id": customer_id, "portal_username": username, "portal_enabled": body.enabled,
+            "portal_url": "/portal/login"}

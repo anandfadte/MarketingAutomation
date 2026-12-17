@@ -827,6 +827,7 @@
       const res = await fetch(`/customers/${activeCustomerId}/portal-credentials`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ username, password, enabled }),
       });
       const data = await res.json();
