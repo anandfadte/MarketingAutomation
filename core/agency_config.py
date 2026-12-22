@@ -48,6 +48,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
     # Branding
     "app_name":           {"default": "",             "secret": False, "label": "Application Name"},
     "agency_name":        {"default": "",             "secret": False, "label": "Agency Name"},
+    "app_base_url":       {"default": "",             "secret": False, "label": "Public App URL"},
 }
 
 
@@ -86,6 +87,22 @@ def get_agency_config(key: str, default: str = "") -> str:
     except Exception as exc:
         logger.debug("agency_config read error for %s: %s", key, exc)
         return default
+
+
+def get_config_value(key: str) -> str:
+    """Resolve one config value: DB row, else the .env setting of the same name, else the schema default."""
+    value = get_agency_config(key)
+    if value:
+        return value
+    try:
+        from core.config import get_settings
+
+        env_val = getattr(get_settings(), key, "")
+        if env_val not in (None, ""):
+            return str(env_val)
+    except Exception:
+        pass
+    return SCHEMA.get(key, {}).get("default", "")
 
 
 def set_agency_config(key: str, value: str) -> None:

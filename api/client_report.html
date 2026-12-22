@@ -183,7 +183,9 @@
       const sum = data.summary || {};
       const sec = data.sections || {};
 
-      document.getElementById('r-title').textContent = `${cust.name} — Weekly Marketing Report`;
+      const spanDays = Math.round((new Date(period.end_date) - new Date(period.start_date)) / 86400000) + 1;
+      const kind = spanDays <= 8 ? 'Weekly ' : spanDays >= 28 && spanDays <= 31 ? 'Monthly ' : '';
+      document.getElementById('r-title').textContent = `${cust.name} — ${kind}Marketing Report`;
       document.getElementById('r-subtitle').textContent =
         `${cust.website_url || 'No website URL'} ${cust.industry ? '· ' + cust.industry : ''} · Reporting Period: ${period.start_date} to ${period.end_date}`;
       document.getElementById('r-footer').textContent =

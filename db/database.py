@@ -78,6 +78,28 @@ def get_db() -> Iterator[Session]:
         session.close()
 
 
+def _add_missing_columns(conn, insp) -> None:
+    """ALTER TABLE ADD COLUMN for model columns absent from an older database (create_all never alters)."""
+    for table in Base.metadata.sorted_tables:
+        if not insp.has_table(table.name):
+            continue
+        existing = {c["name"] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            if col.name in existing or col.primary_key:
+                continue
+            ddl = f'ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(conn.dialect)}'
+            default = col.default.arg if col.default is not None and col.default.is_scalar else None
+            if isinstance(default, bool):
+                is_pg = conn.dialect.name == "postgresql"
+                ddl += " DEFAULT " + (("TRUE" if default else "FALSE") if is_pg else str(int(default)))
+            elif isinstance(default, (int, float)):
+                ddl += f" DEFAULT {default}"
+            elif isinstance(default, str):
+                ddl += " DEFAULT '" + default.replace("'", "''") + "'"
+            conn.execute(text(ddl))
+            logger.info("Added missing column %s.%s", table.name, col.name)
+
+
 def init_db() -> None:
     """Create tables if missing, backfill customer_id columns on legacy local DBs, and ensure customer_id=1 exists."""
     import db.models  # noqa: F401
@@ -96,6 +118,8 @@ def init_db() -> None:
                 cols = {c["name"] for c in insp.get_columns(tbl)}
                 if "customer_id" not in cols:
                     conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN customer_id INTEGER NOT NULL DEFAULT 1"))
+
+        _add_missing_columns(conn, insp)
 
     settings = get_settings()
     with get_db() as db:

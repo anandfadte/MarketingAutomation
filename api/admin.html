@@ -400,6 +400,11 @@
             <input id="agency_name" type="text" placeholder="Your Agency Ltd" />
             <div class="field-hint">Shown in report footers and email signatures.</div>
           </div>
+          <div class="field">
+            <label for="app_base_url">Public App URL</label>
+            <input id="app_base_url" type="text" placeholder="https://auto.piestudy.com" />
+            <div class="field-hint">Used for links in client report emails and alerts (portal, shared reports). No trailing slash.</div>
+          </div>
         </div>
         <div class="card-actions">
           <button class="btn-primary" onclick="saveBranding()">Save Branding</button>
@@ -555,6 +560,7 @@
     // Branding
     document.getElementById('app_name').value = cfg.app_name || '';
     document.getElementById('agency_name').value = cfg.agency_name || '';
+    document.getElementById('app_base_url').value = cfg.app_base_url || '';
 
     // Telegram poller live status
     await refreshTelegramPollerStatus();
@@ -642,6 +648,7 @@
     saveSection({
       app_name: document.getElementById('app_name').value.trim(),
       agency_name: document.getElementById('agency_name').value.trim(),
+      app_base_url: document.getElementById('app_base_url').value.trim().replace(/\/+$/, ''),
     });
   }
 

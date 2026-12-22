@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -118,10 +119,11 @@ def check_and_send_alerts(customer_id: int, db: Session) -> dict[str, Any]:
 
     # --- build and send Telegram message -------------------------------------
     base_url = get_config_value("app_base_url") or ""
-    dashboard_link = f"{base_url}/dashboard?customer_id={customer_id}" if base_url else ""
+    dashboard_link = f"{base_url}/?customer_id={customer_id}" if base_url else ""
 
+    safe_name = re.sub(r"([_*`\[])", r"\\\1", customer.name)
     lines = [
-        f"⚠️ *KPI Alert — {customer.name}*",
+        f"⚠️ *KPI Alert — {safe_name}*",
         "━━━━━━━━━━━━━━━━━━━━",
     ] + breaches + ["━━━━━━━━━━━━━━━━━━━━"]
     if dashboard_link:

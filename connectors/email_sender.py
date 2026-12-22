@@ -42,15 +42,40 @@ def send_digest_email(
     msg.attach(MIMEText(_plain_text(digest_markdown), "plain"))
     msg.attach(MIMEText(html_body, "html"))
 
+    return _deliver(cfg, msg, to_email)
+
+
+def send_html_email(
+    to_email: str,
+    subject: str,
+    html_body: str,
+    text_body: str,
+    to_name: str = "",
+) -> dict:
+    """Send a prebuilt HTML email (with plain-text fallback) via the agency SMTP config. Returns {ok, error}."""
+    cfg = _get_smtp_settings()
+    if not cfg["host"] or not cfg["from_email"]:
+        return {"ok": False, "error": "SMTP not configured. Set smtp_host and smtp_from_email in Admin → Email."}
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = f"{cfg['from_name']} <{cfg['from_email']}>"
+    msg["To"] = f"{to_name} <{to_email}>" if to_name else to_email
+    msg.attach(MIMEText(text_body, "plain", "utf-8"))
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
+    return _deliver(cfg, msg, to_email)
+
+
+def _deliver(cfg: dict, msg: MIMEMultipart, to_email: str) -> dict:
     try:
         context = ssl.create_default_context()
         if cfg["port"] == 465:
-            with smtplib.SMTP_SSL(cfg["host"], cfg["port"], context=context) as server:
+            with smtplib.SMTP_SSL(cfg["host"], cfg["port"], context=context, timeout=20) as server:
                 if cfg["user"] and cfg["password"]:
                     server.login(cfg["user"], cfg["password"])
                 server.sendmail(cfg["from_email"], [to_email], msg.as_string())
         else:
-            with smtplib.SMTP(cfg["host"], cfg["port"]) as server:
+            with smtplib.SMTP(cfg["host"], cfg["port"], timeout=20) as server:
                 server.ehlo()
                 server.starttls(context=context)
                 if cfg["user"] and cfg["password"]:

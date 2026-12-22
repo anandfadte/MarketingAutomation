@@ -158,6 +158,7 @@
       gap: 14px;
     }
     .field { display: flex; flex-direction: column; gap: 5px; }
+    .field-hint { font-size: 11px; line-height: 1.5; color: var(--text-muted); }
     .field label {
       font-size: 11px; font-weight: 700; color: var(--text-muted);
       text-transform: uppercase; letter-spacing: 0.06em;
@@ -316,9 +317,9 @@
         <input id="f-contact-email" type="email" placeholder="jane@clientdomain.com" />
         <div class="field-hint">Digest reports are emailed here when you click "Send to Client".</div>
       </div>
-      <div class="field" style="margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid #e5e7eb;">
-        <label style="font-weight:700;font-size:0.95rem;color:#111827;">Alert Thresholds</label>
-        <div class="field-hint" style="margin-bottom:1rem;">Set to empty / 0 to disable an alert. Alerts are sent via Telegram with a 24-hour cooldown per customer.</div>
+      <div class="field" style="grid-column:1/-1;margin-top:10px;padding-top:16px;border-top:1px solid var(--border);">
+        <label style="font-size:12px;color:var(--text);">Alert Thresholds</label>
+        <div class="field-hint">Set to empty / 0 to disable an alert. Alerts are sent via Telegram with a 24-hour cooldown per customer.</div>
       </div>
       <div class="field">
         <label for="f-alert-health">Health Score minimum</label>
@@ -340,8 +341,8 @@
         <input id="f-alert-pending" type="number" min="0" placeholder="e.g. 5 — alert if more than this many proposals are pending" />
         <div class="field-hint">Alert fires when pending proposals awaiting approval exceed this count.</div>
       </div>
-      <div class="field" style="margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid #e5e7eb;">
-        <label style="font-weight:700;font-size:0.95rem;color:#111827;">Scheduled Jobs &amp; Agents</label>
+      <div class="field" style="grid-column:1/-1;margin-top:10px;padding-top:16px;border-top:1px solid var(--border);">
+        <label style="font-size:12px;color:var(--text);">Scheduled Jobs &amp; Agents</label>
       </div>
       <div class="field">
         <label for="f-status">Status</label>
@@ -608,12 +609,19 @@
   </div>
 
   <!-- Client Portal Access -->
-  <div class="settings-block">
-    <div class="block-header">
-      <h2>Client Portal Access</h2>
-      <p>Give this client a read-only login to view their own KPI dashboard, channels, KPI history, and proposals.</p>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-icon ci-purple">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h3"/></svg>
+        </div>
+        <div>
+          <h2>Client Portal Access</h2>
+          <p>A login where this client sees their own KPIs, channels, proposals and reports</p>
+        </div>
+      </div>
     </div>
-    <div class="block-body">
+    <div class="form-grid">
       <div class="field">
         <label for="f-portal-enabled">Portal Access</label>
         <select id="f-portal-enabled">
@@ -624,19 +632,64 @@
       <div class="field">
         <label for="f-portal-username">Portal Username</label>
         <input id="f-portal-username" type="text" placeholder="e.g. acme-client" autocomplete="off" />
-        <div class="field-hint">The username the client will use to log into <strong>/portal/login</strong>.</div>
+        <div class="field-hint">The client logs in at <strong>/portal/login</strong>.</div>
       </div>
       <div class="field">
         <label for="f-portal-password">New Password</label>
-        <input id="f-portal-password" type="password" placeholder="Leave blank to keep existing password" autocomplete="new-password" />
-        <div class="field-hint">Min 8 characters. Leave blank to keep the current password unchanged.</div>
+        <input id="f-portal-password" type="password" placeholder="Min 8 characters" autocomplete="new-password" />
+        <div class="field-hint">Required each time you save credentials.</div>
       </div>
-      <div id="portal-link-row" style="display:none; margin-top:0.75rem; padding:0.75rem 1rem; background:rgba(37,99,235,0.08); border-radius:8px; font-size:0.85rem; color:#94a3b8;">
-        Portal URL: <a id="portal-url-link" href="/portal/login" target="_blank" style="color:#60a5fa;">/portal/login</a>
-        &nbsp;·&nbsp; Username: <strong id="portal-username-display" style="color:#e2e8f0;"></strong>
+      <div class="field" style="grid-column:1/-1;">
+        <div id="portal-link-row" style="display:none;padding:10px 14px;background:rgba(75,127,255,0.08);border-radius:10px;font-size:12px;color:var(--text-secondary);">
+          Portal URL: <a id="portal-url-link" href="/portal/login" target="_blank" style="color:#93c5fd;">/portal/login</a>
+          &nbsp;·&nbsp; Username: <strong id="portal-username-display" style="color:var(--text);"></strong>
+        </div>
+        <div>
+          <button class="btn-secondary" onclick="savePortalCredentials()">Save Portal Credentials</button>
+          <span id="portal-save-status" style="font-size:12px;margin-left:10px;"></span>
+        </div>
       </div>
-      <button class="btn-secondary" style="margin-top:0.75rem;" onclick="savePortalCredentials()">Save Portal Credentials</button>
-      <span id="portal-save-status" style="font-size:0.82rem;margin-left:0.75rem;"></span>
+      <div class="field" style="grid-column:1/-1;margin-top:6px;padding-top:16px;border-top:1px solid var(--border);">
+        <label for="f-portal-can-approve">Client Approvals</label>
+        <select id="f-portal-can-approve">
+          <option value="false">Off — client can only view proposals</option>
+          <option value="true">On — client can approve or reject their own proposals</option>
+        </select>
+        <div class="field-hint">Approved proposals run exactly as if you approved them. Decisions are logged as <strong>client:username</strong> in the audit log and sent to your Telegram. Saved with <strong>Save Settings</strong>.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scheduled Client Reports -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-icon ci-green">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+        </div>
+        <div>
+          <h2>Scheduled Client Reports</h2>
+          <p>Email this client a KPI summary automatically</p>
+        </div>
+      </div>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="f-report-schedule">Email Schedule</label>
+        <select id="f-report-schedule">
+          <option value="off">Off</option>
+          <option value="weekly">Weekly (Mondays, previous 7 days)</option>
+          <option value="monthly">Monthly (1st, previous month)</option>
+        </select>
+        <div class="field-hint">Sent to the contact email above via the SMTP settings in Admin. Set the <strong>Public App URL</strong> in Admin → Branding to include “View full report” and portal links. Saved with <strong>Save Settings</strong>.</div>
+      </div>
+      <div class="field" style="justify-content:flex-end;">
+        <div id="report-last-sent" class="field-hint"></div>
+        <div>
+          <button class="btn-secondary" onclick="sendTestReport()">Send test report now</button>
+          <span id="report-test-status" style="font-size:12px;margin-left:10px;"></span>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -738,6 +791,14 @@
       document.getElementById('portal-link-row').style.display = 'none';
     }
     document.getElementById('portal-save-status').textContent = '';
+    document.getElementById('f-portal-can-approve').value = cfg.portal_can_approve ? 'true' : 'false';
+
+    // Scheduled reports
+    document.getElementById('f-report-schedule').value = cfg.report_schedule || 'off';
+    document.getElementById('report-last-sent').textContent = cfg.last_report_sent_at
+      ? `Last scheduled report sent ${new Date(cfg.last_report_sent_at).toLocaleString()}.`
+      : 'No scheduled report has been sent yet.';
+    document.getElementById('report-test-status').textContent = '';
 
     for (const fl of FLAGS) {
       document.getElementById(`flag-${fl}`).checked = Boolean(cfg[fl]);
@@ -777,6 +838,8 @@
       alert_reputation_min: document.getElementById('f-alert-reputation').value !== '' ? parseFloat(document.getElementById('f-alert-reputation').value) : null,
       alert_seo_drop: document.getElementById('f-alert-seo-drop').value !== '' ? parseInt(document.getElementById('f-alert-seo-drop').value) : null,
       alert_pending_max: document.getElementById('f-alert-pending').value !== '' ? parseInt(document.getElementById('f-alert-pending').value) : null,
+      portal_can_approve: document.getElementById('f-portal-can-approve').value === 'true',
+      report_schedule: document.getElementById('f-report-schedule').value,
     };
     for (const fl of FLAGS) {
       payload[fl] = document.getElementById(`flag-${fl}`).checked;
@@ -836,6 +899,26 @@
       document.getElementById('portal-link-row').style.display = 'block';
       document.getElementById('portal-username-display').textContent = username;
       document.getElementById('f-portal-password').value = '';
+    } catch (e) {
+      status.textContent = '✗ Network error'; status.style.color = '#f87171';
+    }
+  }
+
+  // ── Scheduled report test send ──────────────────────────────────────────
+  async function sendTestReport() {
+    const status = document.getElementById('report-test-status');
+    const schedule = document.getElementById('f-report-schedule').value;
+    status.textContent = 'Sending…'; status.style.color = '#94a3b8';
+    try {
+      const res = await fetch(`/customers/${activeCustomerId}/report/send-scheduled-now`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: schedule === 'monthly' ? 'monthly' : 'weekly' }),
+      });
+      const data = await res.json();
+      if (!res.ok) { status.textContent = '✗ ' + (data.detail || 'Error'); status.style.color = '#f87171'; return; }
+      const noLinks = data.links_included.length ? '' : ' (no links: set Public App URL in Admin)';
+      status.textContent = `✓ Sent to ${data.to}${noLinks}`; status.style.color = '#4ade80';
     } catch (e) {
       status.textContent = '✗ Network error'; status.style.color = '#f87171';
     }

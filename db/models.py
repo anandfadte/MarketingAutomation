@@ -37,6 +37,10 @@ class Customer(Base):
     portal_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     portal_username: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True)
     portal_password_hash: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    portal_can_approve: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Scheduled client report emails: off | weekly | monthly
+    report_schedule: Mapped[str] = mapped_column(String(16), default="off")
+    last_report_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 

@@ -17,7 +17,7 @@ from urllib.parse import quote, urlencode
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
-from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -193,6 +193,12 @@ async def lifespan(app: FastAPI):
                 id="daily_alert_checks",
                 replace_existing=True,
             )
+            _scheduler.add_job(
+                _run_scheduled_client_reports,
+                CronTrigger.from_crontab("0 8 * * *"),  # 08:00 UTC; weekly=Mondays, monthly=1st
+                id="scheduled_client_reports",
+                replace_existing=True,
+            )
             from agents.review_reply_agent import run_review_reply_check_for_all_customers
             _scheduler.add_job(
                 run_review_reply_check_for_all_customers,
@@ -303,6 +309,8 @@ class CustomerSettingsUpdateRequest(BaseModel):
     alert_reputation_min: float | None = None
     alert_seo_drop: int | None = None
     alert_pending_max: int | None = None
+    portal_can_approve: bool | None = None
+    report_schedule: Literal["off", "weekly", "monthly"] | None = None
 
     seo_live: bool | None = None
     google_ads_live: bool | None = None
@@ -687,6 +695,7 @@ class AdminSettingsRequest(BaseModel):
     google_oauth_client_secret: str | None = None
     app_name: str | None = None
     agency_name: str | None = None
+    app_base_url: str | None = None
 
 
 @app.put("/admin/settings")
@@ -1006,7 +1015,8 @@ def save_customer_settings_endpoint(customer_id: int, body: CustomerSettingsUpda
         updates = body.model_dump(exclude_unset=True)
         # Route contact + alert fields to the Customer table, not CustomerIntegration
         _customer_keys = ("name", "website_url", "industry", "status", "contact_email", "contact_name",
-                          "alert_health_min", "alert_reputation_min", "alert_seo_drop", "alert_pending_max")
+                          "alert_health_min", "alert_reputation_min", "alert_seo_drop", "alert_pending_max",
+                          "portal_can_approve", "report_schedule")
         customer_fields = {k: updates.pop(k) for k in _customer_keys if k in updates}
         if customer_fields:
             update_customer(customer_id, **customer_fields)
@@ -1023,6 +1033,8 @@ def save_customer_settings_endpoint(customer_id: int, body: CustomerSettingsUpda
         return saved
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.delete("/customers/{customer_id}/settings/secret/{field_name}")
@@ -1336,6 +1348,33 @@ def _run_daily_alert_checks() -> None:
     from db.database import get_db
     with get_db() as db:
         run_alert_check_for_all_customers(db)
+
+
+def _check_customer_exists(customer_id: int) -> None:
+    if get_customer(customer_id) is None:
+        raise HTTPException(status_code=404, detail=f"Customer {customer_id} not found.")
+
+
+def _run_scheduled_client_reports() -> None:
+    """Scheduled: email each customer's weekly/monthly report when due."""
+    from core.report_schedule import run_scheduled_reports
+    run_scheduled_reports()
+
+
+class ReportSendNowRequest(BaseModel):
+    kind: Literal["weekly", "monthly"] = "weekly"
+    to_email: str | None = None
+
+
+@app.post("/customers/{customer_id}/report/send-scheduled-now")
+def send_scheduled_report_now(customer_id: int, body: ReportSendNowRequest) -> dict[str, Any]:
+    """Agency admin: send the scheduled-style report email right now (does not affect the schedule)."""
+    _check_customer_exists(customer_id)
+    from core.report_schedule import send_client_report
+    result = send_client_report(customer_id, body.kind, to_email=body.to_email, mark_sent=False)
+    if not result["ok"]:
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
 
 
 @app.post("/customers/{customer_id}/alerts/check")
@@ -2003,6 +2042,7 @@ def portal_overview(request: Request) -> dict[str, Any]:
             "review_count": snap.review_count if snap else None,
             "last_snapshot_date": str(snap.snapshot_date) if snap and snap.snapshot_date else None,
             "pending_proposals": pending_count,
+            "can_approve": bool(cust.portal_can_approve),
             "flags": flags,
         }
 
@@ -2032,12 +2072,27 @@ def portal_metrics_history(request: Request, limit: int = Query(30, ge=1, le=90)
         ]
 
 
+def _portal_proposal_changes(before: dict | None, after: dict | None) -> list[dict[str, str]]:
+    """Compact current-vs-proposed rows for a proposal, safe to show a client."""
+    def show(value: Any) -> str:
+        text = value if isinstance(value, str) else json.dumps(value, default=str)
+        return text if len(text) <= 300 else text[:297] + "…"
+
+    before, after = before or {}, after or {}
+    return [
+        {"field": key.replace("_", " ").title(), "before": show(before[key]) if key in before else "", "after": show(val)}
+        for key, val in list(after.items())[:6]
+    ]
+
+
 @app.get("/portal/api/proposals")
 def portal_proposals(request: Request) -> list[dict[str, Any]]:
     customer_id = _require_portal(request)
-    from db.models import ProposalRecord
+    from db.models import Customer, ProposalRecord
     from sqlalchemy import desc, select
     with get_db() as db:
+        cust = db.get(Customer, customer_id)
+        can_approve = bool(cust and cust.portal_can_approve)
         rows = db.scalars(
             select(ProposalRecord)
             .where(ProposalRecord.customer_id == customer_id)
@@ -2049,12 +2104,121 @@ def portal_proposals(request: Request) -> list[dict[str, Any]]:
                 "id": r.proposal_id,
                 "title": r.title,
                 "description": r.summary,
+                "rationale": r.rationale,
+                "channel": r.channel,
+                "action_type": r.action_type,
+                "impact_estimate": r.impact_estimate,
+                "confidence": r.confidence,
                 "status": r.status,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
-                "decided_by": r.decided_by,
+                "decided_by": (
+                    None if not r.decided_by
+                    else "You" if r.decided_by.startswith("client:") else "Your agency"
+                ),
+                "decision_notes": r.decision_notes,
+                "changes": _portal_proposal_changes(r.before_state, r.after_state),
+                "can_decide": can_approve and r.status == "pending",
             }
             for r in rows
         ]
+
+
+class PortalDecisionRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+def _notify_agency_of_client_decision(customer_name: str, title: str, decision: str, notes: str | None) -> None:
+    try:
+        from connectors.telegram import send_telegram_message
+        verb = "approved ✅" if decision == "approve" else "rejected ❌"
+        text = f"Client decision — {customer_name}\n“{title}” was {verb} in the client portal."
+        if notes:
+            text += f"\nNote: {notes}"
+        send_telegram_message(text)
+    except Exception as exc:
+        logger.info("Telegram notice for client decision skipped: %s", exc)
+
+
+@app.post("/portal/api/proposals/{proposal_id}/decide")
+def portal_decide_proposal(
+    proposal_id: str, body: PortalDecisionRequest, request: Request, background: BackgroundTasks
+) -> dict[str, Any]:
+    """Client approves or rejects one of their own pending proposals (only if the agency enabled it)."""
+    customer_id = _require_portal(request)
+    from db.models import Customer, ProposalRecord
+    with get_db() as db:
+        cust = db.get(Customer, customer_id)
+        if cust is None or not cust.portal_can_approve:
+            raise HTTPException(status_code=403, detail="Approvals are not enabled for your account. Please contact your account manager.")
+        rec = db.get(ProposalRecord, proposal_id)
+        if rec is None or rec.customer_id != customer_id:
+            raise HTTPException(status_code=404, detail="Proposal not found.")
+        if rec.status != "pending":
+            raise HTTPException(status_code=409, detail=f"This proposal was already {rec.status.replace('_', ' ')}.")
+        actor = f"client:{cust.portal_username}"
+        thread_id, title, cust_name = rec.thread_id, rec.title, cust.name
+
+    notes = (body.notes or "").strip() or None
+    try:
+        record_decision(proposal_id=proposal_id, decision=body.decision, actor=actor, notes=notes)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    follow_up_failed = False
+    try:
+        resume_proposal_decision(
+            thread_id=thread_id, proposal_id=proposal_id, decision=body.decision, actor=actor, notes=notes
+        )
+    except Exception:
+        logger.exception("Resuming workflow after client decision failed (proposal %s).", proposal_id)
+        follow_up_failed = True
+
+    background.add_task(_notify_agency_of_client_decision, cust_name, title, body.decision, notes)
+    updated = get_proposal(proposal_id) or {}
+    return {
+        "proposal_id": proposal_id,
+        "status": updated.get("status"),
+        "needs_agency_follow_up": follow_up_failed,
+    }
+
+
+# ── Reports (portal) ───────────────────────────────────────────────────
+
+def _portal_report_period(period: str) -> tuple[str, str]:
+    from core.report_schedule import PERIOD_CHOICES, report_window
+    if period not in PERIOD_CHOICES:
+        raise HTTPException(status_code=400, detail=f"period must be one of {', '.join(PERIOD_CHOICES)}.")
+    return report_window(period)
+
+
+@app.get("/portal/api/report-summary")
+def portal_report_summary(request: Request, period: str = Query("7d")) -> dict[str, Any]:
+    customer_id = _require_portal(request)
+    start, end = _portal_report_period(period)
+    report = build_customer_weekly_report(customer_id=customer_id, start_date=start, end_date=end)
+    from db.models import Customer
+    with get_db() as db:
+        cust = db.get(Customer, customer_id)
+        schedule, last_sent = (cust.report_schedule or "off"), cust.last_report_sent_at
+        has_email = bool(cust.contact_email)
+    return {
+        "period": {"key": period, **report["period"]},
+        "summary": report["summary"],
+        "has_any_data": report["has_any_data"],
+        "email_schedule": schedule if has_email else "off",
+        "last_emailed_at": last_sent.isoformat() if last_sent else None,
+    }
+
+
+@app.get("/portal/report", response_class=HTMLResponse, include_in_schema=False)
+def portal_report_page(request: Request, period: str = Query("7d")):
+    customer_id = _portal_customer_id(request)
+    if customer_id is None:
+        return RedirectResponse(url="/portal/login", status_code=302)
+    start, end = _portal_report_period(period)
+    report = build_customer_weekly_report(customer_id=customer_id, start_date=start, end_date=end)
+    return _render_white_label_report_html(report)
 
 
 # ── Agency: manage portal credentials per customer ─────────────────────

@@ -221,6 +221,16 @@ class TelegramApprovalConnector(BaseConnector):
             self.send_outcome_summary(customer_name=customer_name, summary_text=summary_text, chat_id=chat_id)
         )
 
+    async def send_text(self, text: str, *, parse_mode: str | None = None, chat_id: str | None = None) -> int:
+        """Send a plain notification; raises RuntimeError when the bot token or chat id is missing."""
+        target_chat = chat_id or self.chat_id
+        if not self.has_valid_bot_token() or not target_chat:
+            raise RuntimeError("Telegram is not configured (bot token / chat id missing).")
+        bot = Bot(token=self.bot_token)
+        async with bot:
+            msg = await bot.send_message(chat_id=target_chat, text=text[:4096], parse_mode=parse_mode)
+            return msg.message_id
+
     def handle_callback_payload(
         self,
         callback_data: str,
@@ -445,3 +455,17 @@ class TelegramApprovalConnector(BaseConnector):
         finally:
             self._polling_app = None
             logger.info("Telegram polling stopped.")
+
+
+def send_telegram_message(text: str, parse_mode: str | None = None) -> int:
+    """Send a notification via the agency Telegram bot (sync). Raises if Telegram is not configured."""
+    connector = TelegramApprovalConnector()
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(connector.send_text(text, parse_mode=parse_mode))
+
+    import concurrent.futures
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, connector.send_text(text, parse_mode=parse_mode)).result()

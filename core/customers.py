@@ -66,6 +66,9 @@ def _customer_to_dict(c: Customer) -> dict[str, Any]:
         "alert_reputation_min": c.alert_reputation_min,
         "alert_seo_drop": c.alert_seo_drop,
         "alert_pending_max": c.alert_pending_max,
+        "portal_can_approve": bool(c.portal_can_approve),
+        "report_schedule": c.report_schedule or "off",
+        "last_report_sent_at": c.last_report_sent_at.isoformat() if c.last_report_sent_at else None,
         "created_at": c.created_at.isoformat() if c.created_at else None,
         "updated_at": c.updated_at.isoformat() if c.updated_at else None,
     }
@@ -153,6 +156,8 @@ def update_customer(
     alert_reputation_min=_UNSET,
     alert_seo_drop=_UNSET,
     alert_pending_max=_UNSET,
+    portal_can_approve=_UNSET,
+    report_schedule=_UNSET,
 ) -> dict[str, Any]:
     """Update top-level customer fields (name, website_url, industry, status, contact, alerts)."""
     with get_db() as db:
@@ -181,6 +186,12 @@ def update_customer(
             c.alert_seo_drop = int(alert_seo_drop) if alert_seo_drop not in (None, "") else None
         if alert_pending_max is not _UNSET:
             c.alert_pending_max = int(alert_pending_max) if alert_pending_max not in (None, "") else None
+        if portal_can_approve is not _UNSET:
+            c.portal_can_approve = bool(portal_can_approve)
+        if report_schedule is not _UNSET:
+            if report_schedule not in {"off", "weekly", "monthly"}:
+                raise ValueError("report_schedule must be 'off', 'weekly' or 'monthly'.")
+            c.report_schedule = report_schedule
         c.updated_at = datetime.now(timezone.utc)
         db.flush()
         return _customer_to_dict(c)
@@ -223,6 +234,9 @@ def get_customer_integrations(customer_id: int) -> dict[str, Any]:
             "alert_pending_max": c.alert_pending_max,
             "portal_enabled": bool(c.portal_enabled),
             "portal_username": c.portal_username,
+            "portal_can_approve": bool(c.portal_can_approve),
+            "report_schedule": c.report_schedule or "off",
+            "last_report_sent_at": c.last_report_sent_at.isoformat() if c.last_report_sent_at else None,
             "phase_flags": flags,
             **flags,
         }

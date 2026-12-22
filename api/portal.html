@@ -7,6 +7,7 @@
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f1f5f9; color: #0f172a; }
+    [hidden] { display: none !important; }
 
     /* ── Topbar ── */
     .topbar {
@@ -144,6 +145,47 @@
     .chip-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
     .chip { background: #dbeafe; color: #1d4ed8; font-size: 0.75rem; font-weight: 600; padding: 0.2rem 0.6rem; border-radius: 20px; }
     .chip-off { background: #f1f5f9; color: #94a3b8; }
+
+    /* ── Buttons ── */
+    .btn { border: 1px solid transparent; border-radius: 8px; padding: 0.5rem 1rem; font-size: 0.85rem; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-danger:hover:not(:disabled) { background: #b91c1c; }
+    .btn-outline-danger { background: #fff; color: #dc2626; border-color: #fecaca; }
+    .btn-outline-danger:hover { background: #fef2f2; }
+    .btn-ghost { background: #f1f5f9; color: #475569; }
+    .btn-ghost:hover { background: #e2e8f0; }
+
+    /* ── Proposal details & actions ── */
+    .proposal-meta { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+    .meta-chip { background: #f1f5f9; color: #475569; font-size: 0.72rem; font-weight: 600; padding: 0.15rem 0.55rem; border-radius: 20px; }
+    .proposal-details { margin-top: 0.7rem; font-size: 0.82rem; color: #475569; }
+    .proposal-details summary { cursor: pointer; color: #2563eb; font-weight: 600; }
+    .proposal-details p { margin: 0.6rem 0; line-height: 1.5; }
+    .change-table { width: 100%; border-collapse: collapse; margin-top: 0.4rem; font-size: 0.8rem; }
+    .change-table th { text-align: left; font-size: 0.7rem; color: #64748b; text-transform: uppercase; padding: 0.35rem 0.5rem; border-bottom: 1px solid #e2e8f0; }
+    .change-table td { padding: 0.4rem 0.5rem; border-bottom: 1px solid #f1f5f9; vertical-align: top; word-break: break-word; }
+    .proposal-actions { display: flex; gap: 0.5rem; margin-top: 0.9rem; }
+    .action-panel { margin-top: 0.9rem; padding: 0.9rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
+    .action-panel label { display: block; font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 0.4rem; }
+    .action-panel textarea { width: 100%; min-height: 64px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.55rem; font: inherit; font-size: 0.85rem; resize: vertical; margin-bottom: 0.6rem; }
+    .action-error { color: #dc2626; font-size: 0.8rem; margin-top: 0.5rem; }
+    .decision-note { margin-top: 0.6rem; font-size: 0.8rem; color: #64748b; font-style: italic; }
+    .banner { border-radius: 10px; padding: 0.8rem 1rem; font-size: 0.85rem; margin-bottom: 1rem; }
+    .banner-action { background: #fef9c3; color: #854d0e; }
+    .banner-info { background: #eff6ff; color: #1e40af; }
+
+    /* ── Reports ── */
+    .period-pills { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.2rem; }
+    .period-pill { border: 1px solid #cbd5e1; background: #fff; color: #475569; border-radius: 20px; padding: 0.35rem 0.9rem; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+    .period-pill.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; margin-top: 0.4rem; }
+    .report-hint { font-size: 0.78rem; color: #94a3b8; }
+
+    /* ── Toast ── */
+    .toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 0.7rem 1.2rem; border-radius: 10px; font-size: 0.85rem; box-shadow: 0 6px 20px rgba(0,0,0,0.25); z-index: 200; display: none; }
   </style>
 </head>
 <body>
@@ -169,6 +211,7 @@
   <div class="nav-tab" data-tab="channels" onclick="switchTab(this, 'channels')">Channels</div>
   <div class="nav-tab" data-tab="history" onclick="switchTab(this, 'history')">KPI History</div>
   <div class="nav-tab" data-tab="proposals" onclick="switchTab(this, 'proposals')">Proposals</div>
+  <div class="nav-tab" data-tab="reports" onclick="switchTab(this, 'reports')">Reports</div>
 </nav>
 
 <main class="main">
@@ -217,7 +260,22 @@
     </div>
   </section>
 
+  <!-- REPORTS -->
+  <section id="tab-reports" class="section">
+    <div class="panel">
+      <div class="panel-title">Marketing Reports</div>
+      <div class="period-pills" id="period-pills">
+        <button class="period-pill active" data-period="7d">Last 7 days</button>
+        <button class="period-pill" data-period="30d">Last 30 days</button>
+        <button class="period-pill" data-period="90d">Last 90 days</button>
+        <button class="period-pill" data-period="last_month">Last month</button>
+      </div>
+      <div id="report-content"><div class="spinner"></div></div>
+    </div>
+  </section>
+
 </main>
+<div class="toast" id="toast"></div>
 
 <script>
   /* ── Tab switching ── */
@@ -229,14 +287,42 @@
     if (tab === 'history' && !historyLoaded) loadHistory();
     if (tab === 'proposals' && !proposalsLoaded) loadProposals();
     if (tab === 'channels' && !channelsLoaded) loadChannels();
+    if (tab === 'reports' && !reportLoaded) loadReport();
+  }
+
+  function goToTab(tab) {
+    switchTab(document.querySelector(`.nav-tab[data-tab="${tab}"]`), tab);
   }
 
   /* ── API helpers ── */
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
   async function api(path) {
     const res = await fetch('/portal/api' + path);
     if (res.status === 401) { window.location.href = '/portal/login'; return null; }
     if (!res.ok) throw new Error(await res.text());
     return res.json();
+  }
+
+  async function apiPost(path, body) {
+    const res = await fetch('/portal/api' + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401) { window.location.href = '/portal/login'; return null; }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const err = new Error(data.detail || 'Something went wrong.'); err.status = res.status; throw err; }
+    return data;
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = 'none'; }, 3500);
   }
 
   /* ── Logout ── */
@@ -269,10 +355,12 @@
         { label: 'Organic Keywords', value: d.organic_keywords ?? '—', unit: '', badge: 'gray', badgeText: 'tracked' },
         { label: 'Organic Traffic', value: d.organic_traffic != null ? d.organic_traffic.toLocaleString() : '—', unit: '/mo', badge: 'gray', badgeText: 'est.' },
         { label: 'Reviews', value: d.review_count ?? '—', unit: 'total', badge: 'gray', badgeText: '' },
-        { label: 'Pending Proposals', value: d.pending_proposals ?? 0, unit: '', badge: d.pending_proposals > 3 ? 'yellow' : 'green', badgeText: d.pending_proposals > 3 ? 'Action needed' : 'On track' },
+        d.can_approve && d.pending_proposals > 0
+          ? { label: 'Awaiting Your Decision', value: d.pending_proposals, unit: '', badge: 'yellow', badgeText: 'Review now →', onclick: "goToTab('proposals')" }
+          : { label: 'Pending Proposals', value: d.pending_proposals ?? 0, unit: '', badge: d.pending_proposals > 3 ? 'yellow' : 'green', badgeText: d.pending_proposals > 3 ? 'Action needed' : 'On track' },
       ];
       kpis.forEach(k => {
-        grid.innerHTML += `<div class="kpi-card">
+        grid.innerHTML += `<div class="kpi-card" ${k.onclick ? `onclick="${k.onclick}" style="cursor:pointer"` : ''}>
           <div class="kpi-label">${k.label}</div>
           <div class="kpi-value">${k.value} <span class="kpi-unit">${k.unit}</span></div>
           ${k.badgeText ? `<div class="kpi-badge badge-${k.badge}">${k.badgeText}</div>` : ''}
@@ -281,8 +369,8 @@
 
       // Summary panel
       const rows = [
-        ['Website', d.website_url ? `<a href="${d.website_url}" target="_blank">${d.website_url}</a>` : '—'],
-        ['Industry', d.industry || '—'],
+        ['Website', d.website_url ? `<a href="${esc(d.website_url)}" target="_blank" rel="noopener">${esc(d.website_url)}</a>` : '—'],
+        ['Industry', esc(d.industry) || '—'],
         ['Account Status', d.status === 'active' ? '<span class="kpi-badge badge-green">Active</span>' : '<span class="kpi-badge badge-yellow">Paused</span>'],
         ['Last Snapshot', d.last_snapshot_date || 'No data yet'],
       ];
@@ -362,34 +450,156 @@
 
   /* ── Proposals ── */
   let proposalsLoaded = false;
+  const PILL = { pending: 'pill-pending', approved: 'pill-approved', approved_manual: 'pill-approved', executed: 'pill-completed', rejected: 'pill-rejected', active: 'pill-active', completed: 'pill-completed' };
+  const titleCase = s => String(s || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+  function proposalCard(p) {
+    const meta = [
+      p.channel && titleCase(p.channel),
+      p.impact_estimate && 'Impact: ' + p.impact_estimate,
+      p.confidence != null && 'Confidence: ' + Math.round(p.confidence * 100) + '%',
+    ].filter(Boolean).map(m => `<span class="meta-chip">${esc(m)}</span>`).join('');
+
+    const changes = p.changes.length
+      ? `<table class="change-table"><thead><tr><th>Item</th><th>Current</th><th>Proposed</th></tr></thead><tbody>${
+          p.changes.map(c => `<tr><td>${esc(c.field)}</td><td>${esc(c.before) || '—'}</td><td>${esc(c.after)}</td></tr>`).join('')
+        }</tbody></table>`
+      : '';
+    const details = (p.rationale || changes)
+      ? `<details class="proposal-details"><summary>Why we suggest this</summary>${p.rationale ? `<p>${esc(p.rationale)}</p>` : ''}${changes}</details>`
+      : '';
+    const decided = p.decided_by
+      ? `<div class="decision-note">${esc(p.decided_by)} ${p.status === 'rejected' ? 'rejected' : 'approved'} this${p.decision_notes ? ': “' + esc(p.decision_notes) + '”' : ''}</div>`
+      : '';
+    const actions = p.can_decide
+      ? `<div class="proposal-actions">
+           <button class="btn btn-primary" data-act="open" data-decision="approve">Approve</button>
+           <button class="btn btn-outline-danger" data-act="open" data-decision="reject">Reject</button>
+         </div><div class="action-panel" hidden></div>`
+      : '';
+
+    return `<div class="proposal-card" data-id="${esc(p.id)}">
+      <div class="proposal-header">
+        <span class="proposal-title">${esc(p.title || 'Untitled Proposal')}</span>
+        <span class="proposal-date">${esc(p.created_at ? p.created_at.slice(0, 10) : '')}</span>
+      </div>
+      <div class="proposal-desc">${esc(p.description)}</div>
+      <div class="proposal-meta">${meta}</div>
+      <div><span class="status-pill ${PILL[p.status] || 'pill-pending'}">${esc(titleCase(p.status || 'pending'))}</span></div>
+      ${details}${decided}${actions}
+    </div>`;
+  }
+
   async function loadProposals() {
     proposalsLoaded = true;
+    const box = document.getElementById('proposals-content');
     try {
       const rows = await api('/proposals');
       if (!rows) return;
-      if (!rows.length) {
-        document.getElementById('proposals-content').innerHTML = '<div class="empty">No proposals yet.</div>';
-        return;
-      }
-      const PILL = { pending: 'pill-pending', approved: 'pill-approved', rejected: 'pill-rejected', active: 'pill-active', completed: 'pill-completed' };
-      let html = '<div class="proposal-list">';
-      rows.forEach(p => {
-        const pill = PILL[p.status] || 'pill-pending';
-        html += `<div class="proposal-card">
-          <div class="proposal-header">
-            <span class="proposal-title">${p.title || 'Untitled Proposal'}</span>
-            <span class="proposal-date">${p.created_at ? p.created_at.slice(0,10) : ''}</span>
-          </div>
-          <div class="proposal-desc">${p.description || p.summary || ''}</div>
-          <div><span class="status-pill ${pill}">${(p.status || 'pending').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}</span></div>
-        </div>`;
-      });
-      html += '</div>';
-      document.getElementById('proposals-content').innerHTML = html;
+      if (!rows.length) { box.innerHTML = '<div class="empty">No proposals yet.</div>'; return; }
+      const waiting = rows.filter(p => p.can_decide).length;
+      const pending = rows.filter(p => p.status === 'pending').length;
+      let banner = '';
+      if (waiting) banner = `<div class="banner banner-action"><strong>${waiting} proposal${waiting === 1 ? ' is' : 's are'} waiting for your decision.</strong> Review the details below and approve or reject.</div>`;
+      else if (pending) banner = '<div class="banner banner-info">Your account manager reviews pending proposals on your behalf.</div>';
+      const ordered = [...rows].sort((a, b) => (b.status === 'pending') - (a.status === 'pending'));
+      box.innerHTML = banner + '<div class="proposal-list">' + ordered.map(proposalCard).join('') + '</div>';
     } catch (e) {
-      document.getElementById('proposals-content').innerHTML = `<div class="empty">Failed to load: ${e.message}</div>`;
+      box.innerHTML = `<div class="empty">Failed to load: ${esc(e.message)}</div>`;
     }
   }
+
+  function openDecision(card, decision) {
+    const approve = decision === 'approve';
+    const panel = card.querySelector('.action-panel');
+    card.querySelector('.proposal-actions').hidden = true;
+    panel.hidden = false;
+    panel.innerHTML = `<label>${approve ? 'Add a note (optional)' : 'Tell us why (optional)'}</label>
+      <textarea maxlength="1000" placeholder="${approve ? 'Anything we should know?' : 'Your feedback helps us improve the next proposal.'}"></textarea>
+      <button class="btn ${approve ? 'btn-primary' : 'btn-danger'}" data-act="confirm" data-decision="${decision}">Confirm ${approve ? 'approval' : 'rejection'}</button>
+      <button class="btn btn-ghost" data-act="cancel">Cancel</button>
+      <div class="action-error"></div>`;
+    panel.querySelector('textarea').focus();
+  }
+
+  function closeDecision(card) {
+    const panel = card.querySelector('.action-panel');
+    panel.hidden = true;
+    panel.innerHTML = '';
+    card.querySelector('.proposal-actions').hidden = false;
+  }
+
+  async function submitDecision(card, decision, btn) {
+    const panel = card.querySelector('.action-panel');
+    const buttons = panel.querySelectorAll('button');
+    buttons.forEach(b => { b.disabled = true; });
+    try {
+      const res = await apiPost(`/proposals/${encodeURIComponent(card.dataset.id)}/decide`, {
+        decision, notes: panel.querySelector('textarea').value.trim() || null,
+      });
+      if (!res) return;
+      toast(decision === 'approve' ? 'Approved — thank you!' : 'Rejected — we’ll take that on board.');
+      proposalsLoaded = false;
+      await loadProposals();
+      loadOverview();
+    } catch (e) {
+      panel.querySelector('.action-error').textContent = e.message;
+      buttons.forEach(b => { b.disabled = false; });
+      if (e.status === 409) { proposalsLoaded = false; setTimeout(loadProposals, 1800); }
+    }
+  }
+
+  document.getElementById('proposals-content').addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const card = btn.closest('.proposal-card');
+    if (btn.dataset.act === 'open') openDecision(card, btn.dataset.decision);
+    else if (btn.dataset.act === 'cancel') closeDecision(card);
+    else if (btn.dataset.act === 'confirm') submitDecision(card, btn.dataset.decision, btn);
+  });
+
+  /* ── Reports ── */
+  let reportLoaded = false;
+  let reportPeriod = '7d';
+
+  async function loadReport() {
+    reportLoaded = true;
+    const box = document.getElementById('report-content');
+    box.innerHTML = '<div class="spinner"></div>';
+    try {
+      const d = await api('/report-summary?period=' + encodeURIComponent(reportPeriod));
+      if (!d) return;
+      const s = d.summary;
+      const tiles = [
+        ['Agent runs', s.runs_count], ['Proposals', s.proposals_count],
+        ['Approved / executed', s.approved_or_executed_count], ['Rejected', s.rejected_count],
+        ['Results tracked', s.outcomes_tracked_count],
+      ].map(([label, v]) => `<div class="kpi-card"><div class="kpi-label">${label}</div><div class="kpi-value">${v ?? '—'}</div></div>`).join('');
+      const sched = d.email_schedule === 'off'
+        ? 'Reports are not emailed automatically — ask your account manager to turn this on.'
+        : `Emailed to you ${d.email_schedule}${d.last_emailed_at ? ' · last sent ' + d.last_emailed_at.slice(0, 10) : ''}.`;
+      box.innerHTML = `
+        <div class="panel-key" style="font-size:0.85rem;margin-bottom:0.9rem;">${esc(d.period.start_date)} to ${esc(d.period.end_date)}</div>
+        <div class="kpi-grid">${tiles}</div>
+        ${d.has_any_data ? '' : '<div class="banner banner-info">No agent activity was recorded in this period yet.</div>'}
+        <div class="report-actions">
+          <a class="btn btn-primary" href="/portal/report?period=${encodeURIComponent(reportPeriod)}" target="_blank" rel="noopener">Open full report</a>
+          <span class="report-hint">In the report, use Print and choose “Save as PDF” to download a copy.</span>
+        </div>
+        <div class="report-hint" style="margin-top:0.9rem;">${esc(sched)}</div>`;
+    } catch (e) {
+      box.innerHTML = `<div class="empty">Failed to load: ${esc(e.message)}</div>`;
+    }
+  }
+
+  document.getElementById('period-pills').addEventListener('click', e => {
+    const pill = e.target.closest('.period-pill');
+    if (!pill) return;
+    document.querySelectorAll('.period-pill').forEach(p => p.classList.remove('active'));
+    pill.classList.add('active');
+    reportPeriod = pill.dataset.period;
+    loadReport();
+  });
 
   /* ── Boot ── */
   loadOverview();
