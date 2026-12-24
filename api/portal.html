@@ -450,7 +450,7 @@
 
   /* ── Proposals ── */
   let proposalsLoaded = false;
-  const PILL = { pending: 'pill-pending', approved: 'pill-approved', approved_manual: 'pill-approved', executed: 'pill-completed', rejected: 'pill-rejected', active: 'pill-active', completed: 'pill-completed' };
+  const PILL = { pending: 'pill-pending', approved: 'pill-approved', approved_manual: 'pill-approved', executed: 'pill-completed', rejected: 'pill-rejected', failed: 'pill-rejected', active: 'pill-active', completed: 'pill-completed' };
   const titleCase = s => String(s || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
   function proposalCard(p) {

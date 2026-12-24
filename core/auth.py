@@ -15,6 +15,10 @@ from core.config import get_settings
 SESSION_COOKIE_NAME = "leap_session"
 PBKDF2_PREFIX = "pbkdf2_sha256"
 
+# Every session token names who it is for, so a client-portal token can never open agency routes.
+AGENCY_AUDIENCE = "agency"
+PORTAL_AUDIENCE = "portal"
+
 
 def hash_password(password: str, *, iterations: int = 200_000) -> str:
     """Hash a plaintext password using PBKDF2-HMAC-SHA256 with a random salt."""
@@ -60,13 +64,14 @@ def _signing_key() -> bytes:
     return key.encode("utf-8")
 
 
-def create_session_token(username: str, *, ttl_hours: int | None = None) -> str:
+def create_session_token(username: str, *, ttl_hours: int | None = None, audience: str = AGENCY_AUDIENCE) -> str:
     """Create a URL-safe HMAC-SHA256 signed session token."""
     settings = get_settings()
     ttl = ttl_hours if ttl_hours is not None else settings.auth_session_ttl_hours
     now = int(time.time())
     payload = {
         "sub": username,
+        "aud": audience,
         "iat": now,
         "exp": now + max(1, ttl) * 3600,
     }
@@ -76,8 +81,8 @@ def create_session_token(username: str, *, ttl_hours: int | None = None) -> str:
     return f"{b64_payload}.{sig}"
 
 
-def verify_session_token(token: str | None) -> dict[str, Any] | None:
-    """Validate signature and expiry of a session token; return payload dict or None."""
+def verify_session_token(token: str | None, *, audience: str = AGENCY_AUDIENCE) -> dict[str, Any] | None:
+    """Validate signature, expiry and audience of a session token; return payload dict or None."""
     if not token or "." not in token:
         return None
     try:
@@ -88,6 +93,8 @@ def verify_session_token(token: str | None) -> dict[str, Any] | None:
         padded = b64_payload + "=" * (-len(b64_payload) % 4)
         payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
         if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        if payload.get("aud") != audience:
             return None
         return payload
     except Exception:

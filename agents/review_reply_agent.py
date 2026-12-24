@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -16,7 +17,7 @@ _REPLY_SYSTEM = (
     "Keep replies warm, professional, and concise (2-4 sentences). "
     "Acknowledge the customer's experience, apologise where warranted for low ratings, and invite them to reach out privately. "
     "Never be defensive. Use the customer's first name if available. "
-    "Return only the reply text — no preamble, no quotes, no labels."
+    'Return JSON with one key, "reply", holding only the reply text.'
 )
 
 
@@ -38,10 +39,9 @@ def _draft_reply(review: dict[str, Any], customer_name: str) -> str | None:
         result = generate_structured_text(
             system_prompt=_REPLY_SYSTEM,
             user_prompt=prompt,
-            output_schema={"type": "object", "properties": {"reply": {"type": "string"}}, "required": ["reply"]},
+            fallback={"reply": ""},
         )
-        if result and "reply" in result:
-            return result["reply"].strip()
+        return str(result.get("reply") or "").strip() or None
     except Exception as exc:
         logger.warning("LLM draft failed: %s", exc)
     return None
@@ -61,19 +61,20 @@ def _send_telegram_draft(customer_name: str, proposal: ReviewReplyProposal) -> i
     try:
         from connectors.telegram import TelegramApprovalConnector
         tg = TelegramApprovalConnector()
-        if not tg.bot_token or not tg.chat_id:
+        if not tg.has_valid_bot_token() or not tg.chat_id:
             return None
 
         stars = "★" * proposal.review_rating + "☆" * (5 - proposal.review_rating)
+        esc = html.escape
         msg = (
-            f"📝 *Review Reply Draft* — {customer_name}\n"
+            f"📝 <b>Review Reply Draft</b> — {esc(customer_name)}\n"
             f"Platform: {proposal.platform.title()} | {stars}\n"
-            f"Reviewer: {proposal.review_author}\n\n"
-            f"*Their review:*\n_{proposal.review_text[:300]}_\n\n"
-            f"*Proposed reply:*\n{proposal.draft_reply}"
+            f"Reviewer: {esc(proposal.review_author or '')}\n\n"
+            f"<b>Their review:</b>\n<i>{esc(proposal.review_text[:300])}</i>\n\n"
+            f"<b>Proposed reply:</b>\n{esc(proposal.draft_reply)}"
         )
         import asyncio
-        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 
         keyboard = InlineKeyboardMarkup([
             [
@@ -83,14 +84,14 @@ def _send_telegram_draft(customer_name: str, proposal: ReviewReplyProposal) -> i
         ])
 
         async def _send():
-            bot = tg._make_bot()
-            sent = await bot.send_message(
-                chat_id=tg.chat_id,
-                text=msg,
-                parse_mode="Markdown",
-                reply_markup=keyboard,
-            )
-            return sent.message_id
+            async with Bot(token=tg.bot_token) as bot:
+                sent = await bot.send_message(
+                    chat_id=tg.chat_id,
+                    text=msg,
+                    parse_mode="HTML",
+                    reply_markup=keyboard,
+                )
+                return sent.message_id
 
         return asyncio.run(_send())
     except Exception as exc:
@@ -105,18 +106,11 @@ def process_customer_reviews(customer_id: int, customer_name: str) -> int:
     """
     created = 0
     try:
-        # Fetch reputation data via the existing endpoint logic
-        from api.main import _build_reputation_data
-        rep = _build_reputation_data(customer_id)
-    except Exception:
-        # Fallback: call the reputation endpoint directly
-        try:
-            import requests as http_req
-            resp = http_req.get(f"http://127.0.0.1:8765/customers/{customer_id}/reputation", timeout=15)
-            rep = resp.json()
-        except Exception as exc:
-            logger.warning("Could not fetch reputation for customer %d: %s", customer_id, exc)
-            return 0
+        from core.reputation import build_reputation_data
+        rep = build_reputation_data(customer_id)
+    except Exception as exc:
+        logger.warning("Could not fetch reputation for customer %d: %s", customer_id, exc)
+        return 0
 
     with get_db() as db:
         for platform_key in ("trustpilot", "google"):
@@ -215,11 +209,9 @@ def _attempt_post_reply(proposal: ReviewReplyProposal, db) -> None:
 
 def _post_trustpilot_reply(proposal: ReviewReplyProposal, db) -> None:
     import requests as http_req
-    from core.customer import get_customer_integrations
-    cfg = get_customer_integrations(proposal.customer_id)
-    api_key = cfg.get("trustpilot_api_key") or ""
-    api_secret = cfg.get("trustpilot_api_secret") or ""
-    business_unit_id = cfg.get("trustpilot_business_unit_id") or ""
+    from core.customers import build_customer_connectors
+    tp = build_customer_connectors(proposal.customer_id)["trustpilot"]
+    api_key, api_secret, business_unit_id = tp.api_key, tp.api_secret, tp.business_unit_id
     if not all([api_key, api_secret, business_unit_id]):
         logger.info("Trustpilot credentials incomplete — reply marked approved but not posted")
         return
@@ -235,7 +227,7 @@ def _post_trustpilot_reply(proposal: ReviewReplyProposal, db) -> None:
     )
     access_token = token_resp.json().get("access_token")
     if not access_token:
-        return
+        raise RuntimeError(f"Trustpilot did not issue an access token (HTTP {token_resp.status_code}).")
 
     resp = http_req.post(
         f"https://api.trustpilot.com/v1/private/business-units/{business_unit_id}/reviews/{proposal.review_id}/reply",
@@ -249,33 +241,43 @@ def _post_trustpilot_reply(proposal: ReviewReplyProposal, db) -> None:
         db.commit()
         logger.info("Trustpilot reply posted for review %s", proposal.review_id)
     else:
-        logger.warning("Trustpilot reply post failed: %s %s", resp.status_code, resp.text[:200])
+        raise RuntimeError(f"Trustpilot rejected the reply (HTTP {resp.status_code}): {resp.text[:200]}")
 
 
 def _post_gbp_reply(proposal: ReviewReplyProposal, db) -> None:
-    from core.customer import get_customer_integrations
-    cfg = get_customer_integrations(proposal.customer_id)
-    refresh_token = cfg.get("gbp_refresh_token") or ""
-    location_id = cfg.get("gbp_location_id") or ""
-    if not refresh_token or not location_id:
+    from core.customers import build_customer_connectors
+    gbp = build_customer_connectors(proposal.customer_id)["gbp"]
+    result = gbp.execute_action(
+        "review_reply",
+        {"platform": "google_business_profile", "review_id": proposal.review_id, "reply_text": proposal.draft_reply},
+    )
+    if result.manual_required and result.success:
         logger.info("GBP credentials incomplete — reply marked approved but not posted")
         return
+    if not result.success:
+        raise RuntimeError(result.message)
+    proposal.status = "posted"
+    proposal.posted_at = datetime.now(timezone.utc)
+    db.commit()
+    logger.info("GBP reply posted for review %s", proposal.review_id)
 
-    try:
-        from connectors.google_business_profile import GoogleBusinessProfileConnector
-        gbp = GoogleBusinessProfileConnector(location_id=location_id, refresh_token=refresh_token)
-        gbp.reply_to_review(review_id=proposal.review_id, reply_text=proposal.draft_reply)
-        proposal.status = "posted"
-        proposal.posted_at = datetime.now(timezone.utc)
-        db.commit()
-        logger.info("GBP reply posted for review %s", proposal.review_id)
-    except Exception as exc:
-        logger.warning("GBP reply post failed: %s", exc)
+
+def review_reply_outcome(proposal_id: str) -> str:
+    """One line telling the approver what actually happened to a reply."""
+    with get_db() as db:
+        proposal = db.get(ReviewReplyProposal, proposal_id)
+        status = proposal.status if proposal else None
+    return {
+        "posted": "Reply posted ✅",
+        "approved": "Approved. Not posted automatically, please post it by hand.",
+        "rejected": "Skipped ✗",
+        "failed": "Posting failed ⚠️ Please post it by hand.",
+    }.get(status or "", "This reply draft no longer exists.")
 
 
 def run_review_reply_check_for_all_customers() -> None:
     """Scheduled job: scan all active customers for unanswered reviews and queue draft replies."""
-    from core.customer import list_customers
+    from core.customers import list_customers
     customers = list_customers()
     for c in customers:
         if c.get("status") != "active":

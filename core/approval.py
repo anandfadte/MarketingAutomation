@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from langgraph.types import interrupt
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 
 from core.audit_log import log_event
 from core.state import AgentState, Proposal, ProposalStatus
@@ -19,6 +19,10 @@ from db.database import get_db
 from db.models import ClientWorkspace, Customer, CustomerIntegration, ProposalRecord
 
 logger = logging.getLogger(__name__)
+
+
+class ProposalAlreadyDecided(ValueError):
+    """Raised when someone tries to decide a proposal that is no longer pending."""
 
 
 def is_client_paused(
@@ -129,6 +133,16 @@ def list_proposals(
         return [_record_to_dict(r, customer_name=cust_names.get(r.customer_id, "")) for r in rows]
 
 
+def list_thread_proposals(thread_id: str) -> list[dict[str, Any]]:
+    """Every proposal staged by one workflow run, however old."""
+    with get_db() as db:
+        rows = db.scalars(
+            select(ProposalRecord).where(ProposalRecord.thread_id == thread_id).order_by(ProposalRecord.created_at)
+        ).all()
+        cust_names = {c.id: c.name for c in db.scalars(select(Customer)).all()}
+        return [_record_to_dict(r, customer_name=cust_names.get(r.customer_id, "")) for r in rows]
+
+
 def record_decision(
     *,
     proposal_id: str,
@@ -148,8 +162,15 @@ def record_decision(
         rec = db.get(ProposalRecord, proposal_id)
         if rec is None:
             raise KeyError(f"Proposal '{proposal_id}' not found.")
-        if rec.status not in {ProposalStatus.PENDING.value, ProposalStatus.APPROVED.value}:
-            raise ValueError(f"Proposal '{proposal_id}' is already in status '{rec.status}'.")
+        # Claim the proposal in one statement, so two decisions arriving together cannot both win.
+        claimed = db.execute(
+            update(ProposalRecord)
+            .where(ProposalRecord.proposal_id == proposal_id, ProposalRecord.status == ProposalStatus.PENDING.value)
+            .values(status=new_status.value)
+        )
+        if claimed.rowcount != 1:
+            db.refresh(rec)
+            raise ProposalAlreadyDecided(f"Proposal '{proposal_id}' is already in status '{rec.status}'.")
 
         rec.status = new_status.value
         rec.decided_by = actor

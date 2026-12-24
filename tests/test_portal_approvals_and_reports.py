@@ -82,7 +82,9 @@ def test_client_approves_and_rejects_with_audit_trail_and_no_double_decision():
     assert all(p["can_decide"] for p in portal.get("/portal/api/proposals").json())
 
     ok = portal.post(f"/portal/api/proposals/{p1}/decide", json={"decision": "approve", "notes": "Looks good"})
-    assert ok.status_code == 200 and ok.json()["status"] == "approved"
+    # No workflow is waiting on these rows (as after a restart), so approval carries the change out at once.
+    # WordPress is not connected, hence "apply by hand".
+    assert ok.status_code == 200 and ok.json()["status"] == "approved_manual"
     rej = portal.post(f"/portal/api/proposals/{p2}/decide", json={"decision": "reject", "notes": "Off brand"})
     assert rej.status_code == 200 and rej.json()["status"] == "rejected"
 

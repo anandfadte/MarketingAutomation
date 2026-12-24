@@ -27,12 +27,14 @@ from core.approval import get_proposal, list_proposals, record_decision
 from core.audit_log import list_audit_logs, log_event
 from core.auth import (
     SESSION_COOKIE_NAME,
+    PORTAL_AUDIENCE,
     create_session_token,
     verify_agency_credentials,
     verify_session_token,
 )
 from core.config import get_settings
 from core.customers import (
+    build_customer_connectors,
     clear_customer_secret,
     create_customer,
     get_customer,
@@ -518,7 +520,7 @@ def google_oauth_callback(
     """Receive Google OAuth code, exchange for refresh token, store against customer."""
     import requests as http_requests
     from core.agency_config import get_agency_config
-    from core.customer import update_customer_integrations
+    from core.customers import update_customer_integrations
 
     if error or not code or not state:
         return RedirectResponse(f"/settings?google_error={error or 'cancelled'}", status_code=302)
@@ -558,7 +560,12 @@ def google_oauth_callback(
             status_code=302,
         )
 
-    update_customer_integrations(customer_id, {"google_refresh_token": refresh_token})
+    # A refresh token only works with the OAuth app that issued it, so store all three together.
+    update_customer_integrations(customer_id, {
+        "google_client_id": client_id,
+        "google_client_secret": client_secret,
+        "google_refresh_token": refresh_token,
+    })
     log_event(
         event_type="google_oauth_connected",
         customer_id=customer_id,
@@ -1062,75 +1069,27 @@ def get_customer_runs(customer_id: int, limit: int = Query(20, ge=1, le=100)) ->
 @app.get("/customers/{customer_id}/reputation")
 def get_customer_reputation(customer_id: int) -> dict[str, Any]:
     """Return unified reputation data: Trustpilot + Google Business Profile reviews and scores."""
-    cust = get_customer(customer_id)
-    if cust is None:
-        raise HTTPException(status_code=404, detail=f"Customer {customer_id} not found.")
-    cfg = get_customer_integrations(customer_id)
+    from core.reputation import build_reputation_data
 
-    result: dict[str, Any] = {
-        "customer_id": customer_id,
-        "customer_name": cust["name"],
-        "trustpilot": {"configured": False, "reviews": [], "score": None},
-        "google": {"configured": False, "reviews": [], "score": None},
-        "combined_score": None,
-        "total_reviews": 0,
-        "unanswered_count": 0,
-        "low_rating_count": 0,
-    }
+    try:
+        return build_reputation_data(customer_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    # Trustpilot
-    tp_key    = cfg.get("trustpilot_api_key") or ""
-    tp_secret = cfg.get("trustpilot_api_secret") or ""
-    tp_buid   = cfg.get("trustpilot_business_unit_id") or ""
-    if tp_key and tp_buid and "your-" not in tp_key:
-        from connectors.trustpilot import TrustpilotConnector
-        tp = TrustpilotConnector(api_key=tp_key, api_secret=tp_secret, business_unit_id=tp_buid)
-        try:
-            tp_data = tp.fetch_data()
-            reviews = tp_data.get("reviews", [])
-            scores = [r["rating"] for r in reviews if r.get("rating")]
-            avg = round(sum(scores) / len(scores), 2) if scores else None
-            result["trustpilot"] = {
-                "configured": True,
-                "reviews": reviews[:10],
-                "score": avg,
-                "total_fetched": len(reviews),
-            }
-        except Exception as exc:
-            result["trustpilot"] = {"configured": True, "reviews": [], "score": None, "error": str(exc)}
 
-    # Google Business Profile
-    gbp_account  = cfg.get("gbp_account_id") or ""
-    gbp_location = cfg.get("gbp_location_id") or ""
-    gbp_token    = cfg.get("gbp_refresh_token") or ""
-    if gbp_account and gbp_location and gbp_token and "your-" not in gbp_token:
-        from connectors.google_business_profile import GoogleBusinessProfileConnector
-        gbp = GoogleBusinessProfileConnector(
-            account_id=gbp_account,
-            location_id=gbp_location,
-            refresh_token=gbp_token,
-        )
-        try:
-            reviews = gbp.fetch_reviews(location_id=gbp_location)
-            scores = [r["rating"] for r in reviews if r.get("rating")]
-            avg = round(sum(scores) / len(scores), 2) if scores else None
-            result["google"] = {
-                "configured": True,
-                "reviews": reviews[:10],
-                "score": avg,
-                "total_fetched": len(reviews),
-            }
-        except Exception as exc:
-            result["google"] = {"configured": True, "reviews": [], "score": None, "error": str(exc)}
+def _seo_connector_for(customer_id: int, cfg: dict[str, Any]):
+    """SEO data connector with this customer's own decrypted keys, else the agency-wide key.
 
-    # Combined score (simple weighted average)
-    all_reviews = result["trustpilot"].get("reviews", []) + result["google"].get("reviews", [])
-    all_scores  = [r["rating"] for r in all_reviews if r.get("rating")]
-    result["combined_score"] = round(sum(all_scores) / len(all_scores), 2) if all_scores else None
-    result["total_reviews"] = len(all_reviews)
-    result["unanswered_count"] = sum(1 for r in all_reviews if not r.get("has_reply"))
-    result["low_rating_count"] = sum(1 for r in all_reviews if r.get("rating", 5) <= 3)
-    return result
+    `cfg` only carries a masked placeholder for secrets, so it must never be used as a key.
+    """
+    from connectors.seo_data_provider import SEODataProviderConnector
+
+    own = build_customer_connectors(customer_id)["seo_provider"]
+    return SEODataProviderConnector(
+        semrush_api_key=own.semrush_api_key or None,
+        ahrefs_api_key=own.ahrefs_api_key or None,
+        provider=cfg.get("seo_provider") or None,
+    )
 
 
 @app.get("/customers/{customer_id}/seo-insights")
@@ -1147,12 +1106,7 @@ def get_customer_seo_insights(customer_id: int) -> dict[str, Any]:
     cfg = get_customer_integrations(customer_id)
     competitors = [d.strip() for d in (cfg.get("seo_competitor_domains") or "").split(",") if d.strip()]
 
-    from connectors.seo_data_provider import SEODataProviderConnector
-    seo = SEODataProviderConnector(
-        semrush_api_key=cfg.get("semrush_api_key") or None,
-        ahrefs_api_key=cfg.get("ahrefs_api_key") or None,
-        provider=cfg.get("seo_provider") or None,
-    )
+    seo = _seo_connector_for(customer_id, cfg)
     overview  = seo.fetch_domain_overview(site_url=site_url)
     full_data = seo.fetch_data(site_url=site_url, competitors=competitors or None, limit=30)
     return {
@@ -1260,12 +1214,7 @@ def _record_kpi_snapshot(customer_id: int) -> int:
         organic_keywords = None
         organic_traffic = None
         try:
-            from connectors.seo_data_provider import SEODataProviderConnector
-            seo = SEODataProviderConnector(
-                semrush_api_key=cfg.get("semrush_api_key") or None,
-                ahrefs_api_key=cfg.get("ahrefs_api_key") or None,
-                provider=cfg.get("seo_provider") or None,
-            )
+            seo = _seo_connector_for(customer_id, cfg)
             if seo.enabled and site_url:
                 ov = seo.fetch_domain_overview(site_url=site_url)
                 seo_authority = ov.get("authority_score") or ov.get("domain_rating")
@@ -1278,11 +1227,8 @@ def _record_kpi_snapshot(customer_id: int) -> int:
         reputation_avg = None
         review_count = None
         try:
-            tp_key = cfg.get("trustpilot_api_key") or ""
-            tp_buid = cfg.get("trustpilot_business_unit_id") or ""
-            if tp_key and tp_buid and "your-" not in tp_key:
-                from connectors.trustpilot import TrustpilotConnector
-                tp = TrustpilotConnector(api_key=tp_key, api_secret=cfg.get("trustpilot_api_secret") or "", business_unit_id=tp_buid)
+            tp = build_customer_connectors(customer_id)["trustpilot"]
+            if tp.is_configured():
                 tp_data = tp.fetch_data()
                 reviews = tp_data.get("reviews", [])
                 scores = [r["rating"] for r in reviews if r.get("rating")]
@@ -1336,7 +1282,6 @@ def _record_kpi_snapshot(customer_id: int) -> int:
 
 def _run_daily_kpi_snapshots() -> None:
     """Scheduled: record KPI snapshots for all active customers."""
-    from core.customer import list_customers
     for c in list_customers():
         if c.get("status") == "active":
             _record_kpi_snapshot(c["id"])
@@ -1914,7 +1859,7 @@ def _portal_customer_id(request: Request) -> int | None:
     token = request.cookies.get(_PORTAL_COOKIE)
     if not token:
         return None
-    payload = verify_session_token(token)
+    payload = verify_session_token(token, audience=PORTAL_AUDIENCE)
     if not payload:
         return None
     try:
@@ -1973,7 +1918,7 @@ def portal_login(body: PortalLoginRequest) -> JSONResponse:
             raise HTTPException(status_code=401, detail="Portal access not configured.")
         if not verify_password(body.password, cust.portal_password_hash):
             raise HTTPException(status_code=401, detail="Invalid username or password.")
-        token = create_session_token(str(cust.id), ttl_hours=24)
+        token = create_session_token(str(cust.id), ttl_hours=24, audience=PORTAL_AUDIENCE)
         resp = JSONResponse(content={"authenticated": True, "customer_id": cust.id})
         resp.set_cookie(key=_PORTAL_COOKIE, value=token, httponly=True, samesite="lax", secure=False, max_age=86400)
         return resp

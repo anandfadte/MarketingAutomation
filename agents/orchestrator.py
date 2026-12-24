@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
@@ -14,9 +15,9 @@ from agents.content_agent import ContentAgent
 from agents.google_ads_agent import GoogleAdsAgent
 from agents.meta_ads_agent import MetaAdsAgent
 from agents.seo_visibility_agent import SEOVisibilityAgent
-from core.approval import approval_gate_node
+from core.approval import approval_gate_node, list_thread_proposals, mark_proposal_executed
 from core.customers import get_customer, record_run_history
-from core.state import AgentRoute, AgentState
+from core.state import AgentRoute, AgentState, ProposalStatus
 from db.database import get_checkpointer, get_db
 from db.models import RunHistoryRecord
 
@@ -28,22 +29,24 @@ _meta_ads_agent = MetaAdsAgent()
 _content_agent = ContentAgent()
 
 
+AGENT_ALIASES = {
+    "seo": AgentRoute.SEO_VISIBILITY.value,
+    "seo_visibility": AgentRoute.SEO_VISIBILITY.value,
+    "seo_visibility_agent": AgentRoute.SEO_VISIBILITY.value,
+    "weekly_digest": AgentRoute.SEO_VISIBILITY.value,
+    "google_ads": AgentRoute.GOOGLE_ADS.value,
+    "google_ads_agent": AgentRoute.GOOGLE_ADS.value,
+    "meta_ads": AgentRoute.META_ADS.value,
+    "meta_ads_agent": AgentRoute.META_ADS.value,
+    "content": AgentRoute.CONTENT.value,
+    "content_agent": AgentRoute.CONTENT.value,
+}
+
+
 def router_node(state: AgentState) -> dict[str, Any]:
     """Normalize target_agent, customer context, and thread identifiers before specialist dispatch."""
     raw_target = (state.get("target_agent") or AgentRoute.SEO_VISIBILITY.value).lower().strip()
-    alias_map = {
-        "seo": AgentRoute.SEO_VISIBILITY.value,
-        "seo_visibility": AgentRoute.SEO_VISIBILITY.value,
-        "seo_visibility_agent": AgentRoute.SEO_VISIBILITY.value,
-        "weekly_digest": AgentRoute.SEO_VISIBILITY.value,
-        "google_ads": AgentRoute.GOOGLE_ADS.value,
-        "google_ads_agent": AgentRoute.GOOGLE_ADS.value,
-        "meta_ads": AgentRoute.META_ADS.value,
-        "meta_ads_agent": AgentRoute.META_ADS.value,
-        "content": AgentRoute.CONTENT.value,
-        "content_agent": AgentRoute.CONTENT.value,
-    }
-    normalized = alias_map.get(raw_target, AgentRoute.SEO_VISIBILITY.value)
+    normalized = AGENT_ALIASES.get(raw_target, AgentRoute.SEO_VISIBILITY.value)
     customer_id = int(state.get("customer_id") or 1)
     cust = get_customer(customer_id)
     customer_name = state.get("customer_name") or (cust["name"] if cust else f"Customer #{customer_id}")
@@ -228,6 +231,10 @@ def run_agent_workflow(
     }
 
 
+# One decision is carried out at a time, so two approvals on the same run cannot both execute it.
+_resume_lock = threading.Lock()
+
+
 def resume_proposal_decision(
     *,
     thread_id: str,
@@ -237,55 +244,108 @@ def resume_proposal_decision(
     notes: str | None = None,
     edited_after_state: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Resume a paused LangGraph run after a human Approve/Reject decision."""
-    graph = get_orchestrator()
-    config = {"configurable": {"thread_id": thread_id}}
-    snapshot = graph.get_state(config)
-    if not snapshot or not snapshot.next:
-        logger.info("Thread '%s' has no active interrupt to resume.", thread_id)
+    """Resume a paused LangGraph run after a human Approve/Reject decision.
+
+    Call after `record_decision`. Returns None when there is nothing left to do.
+    """
+    with _resume_lock:
+        graph = get_orchestrator()
+        config = {"configurable": {"thread_id": thread_id}}
+        snapshot = graph.get_state(config)
+        staged = list_thread_proposals(thread_id)
+        if not snapshot or not snapshot.next:
+            return _finish_without_checkpoint(thread_id, staged)
+
+        still_pending = [
+            p for p in staged if p["proposal_id"] != proposal_id and p["status"] == ProposalStatus.PENDING.value
+        ]
+        if still_pending:
+            return _partially_decided(thread_id, len(still_pending))
+
+        decisions_payload = [
+            {
+                "proposal_id": p["proposal_id"],
+                "decision": decision if p["proposal_id"] == proposal_id else (
+                    "approve" if p["status"] == ProposalStatus.APPROVED.value else "reject"
+                ),
+                "actor": actor if p["proposal_id"] == proposal_id else (p.get("decided_by") or actor),
+                "notes": notes if p["proposal_id"] == proposal_id else p.get("decision_notes"),
+                "edited_after_state": edited_after_state if p["proposal_id"] == proposal_id else None,
+            }
+            for p in staged
+        ]
+
+        result = graph.invoke(Command(resume={"decisions": decisions_payload}), config=config)
+        _mark_run_completed(thread_id)
+        return {
+            "thread_id": thread_id,
+            "status": "completed",
+            "execution_results": result.get("execution_results", []),
+        }
+
+
+def _partially_decided(thread_id: str, remaining: int) -> dict[str, Any]:
+    logger.info("Thread '%s' still has %d pending proposal(s); waiting before executing.", thread_id, remaining)
+    return {"thread_id": thread_id, "status": "partially_decided", "remaining_pending": remaining}
+
+
+def _mark_run_completed(thread_id: str) -> bool:
+    """Close the run_history entry. Returns True if it was still waiting for approval."""
+    from sqlalchemy import select
+
+    with get_db() as db:
+        run_row = db.scalars(select(RunHistoryRecord).where(RunHistoryRecord.thread_id == thread_id)).first()
+        if run_row is None or run_row.status != "awaiting_approval":
+            return False
+        run_row.status = "completed"
+        run_row.completed_at = datetime.now(timezone.utc)
+        return True
+
+
+def _finish_without_checkpoint(thread_id: str, staged: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Finish an approval whose paused workflow is gone.
+
+    The in-memory checkpointer used with SQLite does not survive a restart. Everything execution
+    needs is stored on the proposal rows, so approved proposals run from there.
+    """
+    pending = [p for p in staged if p["status"] == ProposalStatus.PENDING.value]
+    if pending:
+        return _partially_decided(thread_id, len(pending))
+
+    approved = [p for p in staged if p["status"] == ProposalStatus.APPROVED.value]
+    was_waiting = bool(staged) and _mark_run_completed(thread_id)
+    if not approved and not was_waiting:
+        logger.info("Thread '%s' has nothing left to execute.", thread_id)
         return None
 
-    from core.approval import list_proposals
-    from core.state import ProposalStatus
-
-    staged = [p for p in list_proposals(limit=100) if p.get("thread_id") == thread_id]
-    still_pending = [
-        p for p in staged if p["proposal_id"] != proposal_id and p["status"] == ProposalStatus.PENDING.value
-    ]
-    if still_pending:
-        logger.info(
-            "Thread '%s' still has %d other pending proposal(s); waiting before resuming graph.",
-            thread_id,
-            len(still_pending),
-        )
-        return {"thread_id": thread_id, "status": "partially_decided", "remaining_pending": len(still_pending)}
-
-    decisions_payload = [
-        {
-            "proposal_id": p["proposal_id"],
-            "decision": decision if p["proposal_id"] == proposal_id else (
-                "approve" if p["status"] == ProposalStatus.APPROVED.value else "reject"
-            ),
-            "actor": actor if p["proposal_id"] == proposal_id else (p.get("decided_by") or actor),
-            "notes": notes if p["proposal_id"] == proposal_id else p.get("decision_notes"),
-            "edited_after_state": edited_after_state if p["proposal_id"] == proposal_id else None,
-        }
-        for p in staged
-    ]
-
-    result = graph.invoke(Command(resume={"decisions": decisions_payload}), config=config)
-
-    # Mark matching run_history entry as completed
-    with get_db() as db:
-        from sqlalchemy import select
-
-        run_row = db.scalars(select(RunHistoryRecord).where(RunHistoryRecord.thread_id == thread_id)).first()
-        if run_row:
-            run_row.status = "completed"
-            run_row.completed_at = datetime.now(timezone.utc)
-
-    return {
-        "thread_id": thread_id,
-        "status": "completed",
-        "execution_results": result.get("execution_results", []),
+    executors = {
+        AgentRoute.SEO_VISIBILITY.value: _seo_agent.execute_approved,
+        AgentRoute.GOOGLE_ADS.value: _google_ads_agent.execute_approved,
+        AgentRoute.META_ADS.value: _meta_ads_agent.execute_approved,
+        AgentRoute.CONTENT.value: _content_agent.execute_approved,
     }
+    results: list[dict[str, Any]] = []
+    for prop in approved:  # one at a time, so a failure is recorded against the right proposal
+        try:
+            execute = executors[AGENT_ALIASES[prop["agent_name"]]]
+            outcome = execute({"customer_id": prop["customer_id"], "proposals": [prop]})
+            results.extend(outcome.get("execution_results", []))
+        except Exception as exc:
+            logger.exception("Executing approved proposal %s failed.", prop["proposal_id"])
+            current = next(p for p in list_thread_proposals(thread_id) if p["proposal_id"] == prop["proposal_id"])
+            if current["status"] != ProposalStatus.APPROVED.value:
+                continue  # already recorded as executed; only a follow-up step failed
+            failure = {
+                "success": False,
+                "manual_required": True,
+                "message": f"Approved, but it could not be carried out ({exc}). Apply it by hand.",
+            }
+            mark_proposal_executed(
+                proposal_id=prop["proposal_id"],
+                status=ProposalStatus.FAILED,
+                execution_result=failure,
+                actor=prop.get("decided_by") or "system",
+            )
+            results.append({"proposal_id": prop["proposal_id"], "final_status": ProposalStatus.FAILED.value, **failure})
+
+    return {"thread_id": thread_id, "status": "completed", "execution_results": results}

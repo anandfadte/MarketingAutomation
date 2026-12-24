@@ -25,7 +25,7 @@ from telegram.ext import (
 )
 
 from connectors.base import BaseConnector, ConnectorHealth
-from core.approval import get_proposal, record_decision
+from core.approval import ProposalAlreadyDecided, get_proposal, record_decision
 from core.config import get_settings
 from core.state import Proposal
 
@@ -277,6 +277,13 @@ class TelegramApprovalConnector(BaseConnector):
             "graph_resumed": resumed_state is not None,
         }
 
+    def _decide_from_webhook(self, callback_data: str, actor: str, notes: str | None = None) -> dict[str, Any]:
+        """A repeat tap must not return an error, or Telegram keeps redelivering the update."""
+        try:
+            return self.handle_callback_payload(callback_data, actor=actor, notes=notes)
+        except ProposalAlreadyDecided as exc:
+            return {"ignored": True, "reason": str(exc)}
+
     async def process_webhook_update(self, update_json: dict[str, Any]) -> dict[str, Any]:
         """Process a raw Telegram webhook Update JSON payload."""
         # Support reply-with-reason messages even without live bot token
@@ -289,7 +296,7 @@ class TelegramApprovalConnector(BaseConnector):
                 pid = match.group(1).strip()
                 user = msg_obj.get("from", {})
                 actor = user.get("username") or str(user.get("id", "telegram_user"))
-                return self.handle_callback_payload(f"reject:{pid}", actor=f"telegram:{actor}", notes=reply_text)
+                return self._decide_from_webhook(f"reject:{pid}", f"telegram:{actor}", reply_text)
 
         if not self.bot_token:
             cq = update_json.get("callback_query")
@@ -301,7 +308,7 @@ class TelegramApprovalConnector(BaseConnector):
                     from agents.review_reply_agent import handle_telegram_callback
                     handle_telegram_callback(cb_data)
                     return {"review_reply_callback": True}
-                return self.handle_callback_payload(cb_data, actor=f"telegram:{actor}")
+                return self._decide_from_webhook(cb_data, f"telegram:{actor}")
             return {"ignored": True, "reason": "No callback_query in update"}
 
         bot = Bot(token=self.bot_token)
@@ -325,12 +332,12 @@ class TelegramApprovalConnector(BaseConnector):
             return {"proposal_id": pid, "awaiting_reason": True}
 
         if cq.data.startswith("rrp:"):
-            from agents.review_reply_agent import handle_telegram_callback
+            from agents.review_reply_agent import handle_telegram_callback, review_reply_outcome
             handle_telegram_callback(cq.data)
             async with bot:
                 await bot.answer_callback_query(callback_query_id=cq.id, text="Got it!")
                 if cq.message:
-                    action_word = "Posting reply ✅" if ":approve:" in cq.data else "Skipped ✗"
+                    action_word = review_reply_outcome(cq.data.split(":", 2)[-1])
                     orig = cq.message.text or ""
                     await bot.edit_message_text(
                         chat_id=cq.message.chat_id,
@@ -339,7 +346,11 @@ class TelegramApprovalConnector(BaseConnector):
                     )
             return {"review_reply_callback": True}
 
-        result = self.handle_callback_payload(cq.data, actor=f"telegram:{actor_name}")
+        result = self._decide_from_webhook(cq.data, f"telegram:{actor_name}")
+        if result.get("ignored"):
+            async with bot:
+                await bot.answer_callback_query(callback_query_id=cq.id, text="This was already decided.")
+            return result
 
         status_label = "APPROVED" if result["decision"] == "approve" else "REJECTED"
         async with bot:
@@ -395,6 +406,14 @@ class TelegramApprovalConnector(BaseConnector):
                         f"Reply to this message with your rejection reason for [reject-reason:{pid}]",
                         reply_markup=ForceReply(selective=True),
                     )
+                return
+
+            if cq.data.startswith("rrp:"):
+                from agents.review_reply_agent import handle_telegram_callback, review_reply_outcome
+                await asyncio.to_thread(handle_telegram_callback, cq.data)
+                if cq.message:
+                    outcome = review_reply_outcome(cq.data.split(":", 2)[-1])
+                    await cq.edit_message_text(text=f"{cq.message.text or ''}\n\n{outcome} by @{actor_name}")
                 return
 
             try:
