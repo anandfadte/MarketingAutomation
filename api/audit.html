@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{APP_NAME}} — Instant Audit</title>
+  <link rel="stylesheet" href="/assets/features.css" />
+</head>
+<body data-app="{{APP_NAME}}">
+<header></header>
+<main>
+  <h1>Instant website audit</h1>
+  <p class="sub">Enter any website, a prospect's or a client's. Up to 12 public pages are read and scored.</p>
+  <form class="card row" id="form">
+    <input class="wide" id="url" placeholder="example.com" required aria-label="Website address" />
+    <button id="go">Run audit</button>
+  </form>
+  <div id="result"></div>
+  <div class="card"><h2>Recent audits</h2><div class="table-wrap"><table id="history"></table></div></div>
+</main>
+<script src="/assets/features.js"></script>
+<script>
+const STATUS = {pass: 'Passed', warn: 'Improve', fail: 'Fix'};
+
+function show(audit) {
+  const r = audit.result;
+  const byId = Object.fromEntries(r.checks.map(c => [c.id, c]));
+  const order = {fail: 0, warn: 1, pass: 2};
+  document.getElementById('result').innerHTML = `
+    <div class="stats">
+      <div class="stat"><b>${r.score}/100</b><span>Overall score for ${esc(r.domain)}</span></div>
+      ${Object.entries(r.category_scores).map(([k, v]) => `<div class="stat"><b>${v ?? '—'}</b><span>${esc(k)}</span></div>`).join('')}
+    </div>
+    <div class="card">
+      <h2>Fix these first</h2>
+      ${r.priorities.length ? '<ol style="padding-left:18px">' + r.priorities.map(i => `<li><b>${esc(byId[i].title)}.</b> ${esc(byId[i].fix)}</li>`).join('') + '</ol>' : '<p class="muted">Nothing urgent was found.</p>'}
+      <div class="row" style="margin-top:14px">
+        <a class="btn" href="/audit/report/${audit.id}" target="_blank" rel="noopener">Open printable report</a>
+        ${audit.customer_id ? `<a class="btn ghost" href="/?customer_id=${audit.customer_id}">Open client</a>`
+          : `<button class="ghost" onclick="onboard('${audit.id}', this)">Add as client</button>`}
+      </div>
+    </div>
+    <div class="card"><h2>All checks (${r.counts.pass} passed, ${r.counts.warn} to improve, ${r.counts.fail} to fix)</h2>
+      <div class="table-wrap"><table>${[...r.checks].sort((a, b) => order[a.status] - order[b.status]).map(c => `
+        <tr><td><span class="tag ${c.status}">${STATUS[c.status]}</span></td>
+          <td><b>${esc(c.title)}</b> <span class="muted">${esc(c.category)}</span><div>${esc(c.detail)}</div>
+          ${c.fix ? `<div class="muted">${esc(c.fix)}</div>` : ''}${c.pages.map(u => `<div class="url">${esc(u)}</div>`).join('')}</td></tr>`).join('')}
+      </table></div>
+      <p class="muted" style="margin-top:10px">${r.pages_checked.length} page(s) checked. ${esc(r.not_measured)}</p>
+    </div>`;
+}
+
+async function history() {
+  const rows = await api('/api/audits');
+  document.getElementById('history').innerHTML = rows.length
+    ? rows.map(a => `<tr><td><b>${a.score}</b></td><td>${esc(a.domain)}<div class="muted">${esc((a.created_at || '').slice(0, 10))}</div></td>
+        <td><button class="ghost" onclick="open_('${a.id}')">View</button></td></tr>`).join('')
+    : '<tr><td class="empty">No audits yet.</td></tr>';
+}
+
+async function open_(id) { show(await api('/api/audits/' + id)); window.scrollTo(0, 0); }
+
+async function onboard(id, button) {
+  button.disabled = true;
+  try {
+    const res = await api(`/api/audits/${id}/onboard`, 'POST');
+    localStorage.setItem('selectedCustomerId', res.customer_id);
+    toast('Added as a client.');
+    show(await api('/api/audits/' + id));
+  } catch (e) { toast(e.message, true); button.disabled = false; }
+}
+
+document.getElementById('form').onsubmit = async ev => {
+  ev.preventDefault();
+  const go = document.getElementById('go');
+  go.disabled = true; go.textContent = 'Reading pages…';
+  try {
+    show(await api('/api/audits', 'POST', { url: document.getElementById('url').value }));
+    await history();
+  } catch (e) { toast(e.message, true); }
+  go.disabled = false; go.textContent = 'Run audit';
+};
+history().catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

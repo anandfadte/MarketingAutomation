@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{APP_NAME}} — AI Visibility</title>
+  <link rel="stylesheet" href="/assets/features.css" />
+</head>
+<body data-app="{{APP_NAME}}">
+<header></header>
+<main>
+  <h1>AI visibility</h1>
+  <p class="sub">Does an AI assistant name this client when buyers ask? Every answer is kept as evidence.</p>
+  <div class="row" style="margin-bottom:16px"><select id="client" aria-label="Client"></select></div>
+  <div class="stats" id="stats"></div>
+  <div class="card">
+    <h2>Questions buyers ask</h2>
+    <div id="prompts"></div>
+    <form class="row" id="add"><input class="wide" id="new-prompt" placeholder="Best accounting software for clinics?" aria-label="Question" /><button>Add question</button></form>
+    <div id="suggestions" style="margin-top:10px"></div>
+    <div class="row" style="margin-top:12px"><button id="run">Ask the AI engines now</button><span class="muted" id="engines"></span></div>
+  </div>
+  <details class="card"><summary>Paste an answer from ChatGPT, Perplexity or another assistant</summary>
+    <form id="paste">
+      <label for="p-engine">Where it came from</label><select id="p-engine"></select>
+      <label for="p-prompt">Question you asked</label><input id="p-prompt" style="width:100%" required />
+      <label for="p-answer">Answer</label><textarea id="p-answer" rows="6" required></textarea>
+      <div class="row" style="margin-top:10px"><button>Analyse and save</button></div>
+    </form>
+  </details>
+  <div class="card"><h2>Who else gets named</h2><div id="rivals"></div></div>
+  <div class="card"><h2>Latest answers</h2><div class="table-wrap"><table id="answers"></table></div></div>
+</main>
+<script src="/assets/features.js"></script>
+<script>
+let clientId;
+
+async function load(id) {
+  clientId = id;
+  const d = await api(`/api/customers/${id}/visibility`);
+  const s = d.summary, pct = v => v === null ? '—' : v + '%';
+  document.getElementById('stats').innerHTML = [[pct(s.mention_rate), 'Answers that name the client'], [pct(s.share_of_voice), 'Share of voice against competitors'],
+    [s.average_position ?? '—', 'Average order of mention (1 is first)'], [pct(s.citation_rate), 'Answers citing the website'], [s.answers_counted, 'Answers counted']]
+    .map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  document.getElementById('prompts').innerHTML = d.prompts.map(p =>
+    `<span class="chip">${esc(p.text)}<button type="button" data-del="${p.id}" aria-label="Remove">✕</button></span>`).join('') || '<p class="muted">No questions yet.</p>';
+  const have = new Set(d.prompts.map(p => p.text.toLowerCase()));
+  document.getElementById('suggestions').innerHTML = d.suggestions.filter(t => !have.has(t.toLowerCase()))
+    .map(t => `<button type="button" class="ghost" data-add="${esc(t)}" style="margin:0 6px 6px 0">+ ${esc(t)}</button>`).join('');
+  document.getElementById('run').disabled = !d.engines.length;
+  document.getElementById('engines').textContent = d.engines.length
+    ? `Will ask: ${d.engines.map(e => e.label + ' (' + e.model + ')').join(', ')}. API answers have no live web search and can differ from the consumer apps.`
+    : 'No AI model key is set up (Admin). You can still paste answers below.';
+  document.getElementById('p-engine').innerHTML = d.pasted_engines.map(e => `<option>${esc(e)}</option>`).join('');
+  document.getElementById('rivals').innerHTML = s.competitors.length
+    ? s.competitors.map(c => `<span class="chip">${esc(c.name)}: ${c.answers} answer(s)</span>`).join('')
+    : '<p class="muted">Add competitor names under Brand Rules to see who is named instead.</p>';
+  document.getElementById('answers').innerHTML = s.answers.length ? s.answers.map(a => `
+    <tr><td><span class="tag ${a.mentioned ? 'good' : 'bad'}">${a.mentioned ? 'Named' : 'Not named'}</span></td>
+      <td><b>${esc(a.prompt)}</b><div class="muted">${esc(a.engine)} · ${a.source === 'pasted' ? 'pasted by hand' : 'asked automatically'} · ${esc(a.captured_at.slice(0, 10))}
+        ${a.competitors.length ? ' · also named: ' + esc(a.competitors.join(', ')) : ''}</div>
+        <details><summary class="muted">Show answer</summary><pre>${esc(a.answer)}</pre></details></td></tr>`).join('')
+    : '<tr><td class="empty">No answers yet.</td></tr>';
+}
+
+async function addPrompt(text) {
+  try { await api(`/api/customers/${clientId}/visibility/prompts`, 'POST', { text }); await load(clientId); return true; }
+  catch (e) { toast(e.message, true); return false; }
+}
+document.getElementById('add').onsubmit = async ev => {
+  ev.preventDefault();
+  const input = document.getElementById('new-prompt');
+  if (await addPrompt(input.value)) input.value = '';
+};
+document.getElementById('suggestions').onclick = ev => { if (ev.target.dataset.add) addPrompt(ev.target.dataset.add); };
+document.getElementById('prompts').onclick = async ev => {
+  const id = ev.target.dataset.del;
+  if (!id) return;
+  try { await api(`/api/customers/${clientId}/visibility/prompts/${id}`, 'DELETE'); await load(clientId); }
+  catch (e) { toast(e.message, true); }
+};
+document.getElementById('run').onclick = async ev => {
+  const button = ev.target;
+  button.disabled = true; button.textContent = 'Asking…';
+  try {
+    const r = await api(`/api/customers/${clientId}/visibility/run`, 'POST');
+    toast(`${r.answered} of ${r.asked} answered. ${r.errors.join(' ')}`, r.errors.length > 0);
+  } catch (e) { toast(e.message, true); }
+  button.textContent = 'Ask the AI engines now';
+  await load(clientId);
+};
+document.getElementById('paste').onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    const r = await api(`/api/customers/${clientId}/visibility/paste`, 'POST', { engine: document.getElementById('p-engine').value,
+      prompt: document.getElementById('p-prompt').value, answer: document.getElementById('p-answer').value });
+    toast(r.mentioned ? 'Saved: the client is named.' : 'Saved: the client is not named.', !r.mentioned);
+    document.getElementById('p-answer').value = '';
+    await load(clientId);
+  } catch (e) { toast(e.message, true); }
+};
+clientPicker('client', load).catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

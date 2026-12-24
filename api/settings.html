@@ -854,7 +854,7 @@
     payload.target_roas = roasVal !== '' ? parseFloat(roasVal) : null;
 
     for (const sf of SECRET_FIELDS) {
-      const v = document.getElementById(`f-${sf}`).value.trim();
+      const v = (document.getElementById(`f-${sf}`)?.value || '').trim(); // Google keys have no box: they come from Connect
       if (v && !v.startsWith('••••')) {
         payload[sf] = v;
       }

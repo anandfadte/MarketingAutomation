@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{APP_NAME}} — Brand Rules</title>
+  <link rel="stylesheet" href="/assets/features.css" />
+</head>
+<body data-app="{{APP_NAME}}">
+<header></header>
+<main>
+  <h1>Brand guardrails</h1>
+  <p class="sub">A draft that breaks a blocking rule cannot be approved until it is edited.</p>
+  <div class="row" style="margin-bottom:16px"><select id="client" aria-label="Client"></select></div>
+  <form class="card" id="form">
+    <label for="tone">Tone of voice</label><textarea id="tone" rows="2" placeholder="Plain, friendly, no jargon"></textarea>
+    <label for="audience">Audience</label><input class="wide" style="width:100%" id="audience" placeholder="Owners of small clinics" />
+    <label for="brand_names">Other names the brand goes by (one per line)</label><textarea id="brand_names" rows="2"></textarea>
+    <label for="competitor_names">Competitors never to name (one per line)</label><textarea id="competitor_names" rows="3"></textarea>
+    <label for="banned_phrases">Banned words and phrases, blocks approval (one per line)</label><textarea id="banned_phrases" rows="3"></textarea>
+    <label for="caution_phrases">Use with care, warns only (one per line)</label><textarea id="caution_phrases" rows="2"></textarea>
+    <label><input type="checkbox" id="block_risky_claims" /> Block claims that need proof (guarantee, #1, risk-free, 100%, cheapest, cure)</label>
+    <div class="row" style="margin-top:12px"><button>Save rules</button></div>
+  </form>
+  <div class="card">
+    <h2>Test a sentence</h2>
+    <textarea id="sample" rows="3" placeholder="Guaranteed #1 results in 30 days"></textarea>
+    <div class="row" style="margin-top:10px"><button type="button" id="test">Check against saved rules</button></div>
+    <div id="verdict" style="margin-top:12px"></div>
+  </div>
+</main>
+<script src="/assets/features.js"></script>
+<script>
+const LISTS = ['brand_names', 'competitor_names', 'banned_phrases', 'caution_phrases'];
+let clientId;
+
+async function load(id) {
+  clientId = id;
+  const p = await api(`/api/customers/${id}/brand`);
+  ['tone', 'audience'].forEach(f => { document.getElementById(f).value = p[f]; });
+  LISTS.forEach(f => { document.getElementById(f).value = p[f].join('\n'); });
+  document.getElementById('block_risky_claims').checked = p.block_risky_claims;
+  document.getElementById('verdict').innerHTML = '';
+}
+
+document.getElementById('form').onsubmit = async ev => {
+  ev.preventDefault();
+  const body = { tone: document.getElementById('tone').value, audience: document.getElementById('audience').value,
+    block_risky_claims: document.getElementById('block_risky_claims').checked };
+  LISTS.forEach(f => { body[f] = document.getElementById(f).value.split('\n').map(s => s.trim()).filter(Boolean); });
+  try { await api(`/api/customers/${clientId}/brand`, 'PUT', body); toast('Brand rules saved.'); }
+  catch (e) { toast(e.message, true); }
+};
+document.getElementById('test').onclick = async () => {
+  try {
+    const r = await api(`/api/customers/${clientId}/brand/check`, 'POST', { text: document.getElementById('sample').value });
+    const word = { pass: 'Passes', warn: 'Passes with warnings', blocked: 'Would be blocked' }[r.status];
+    document.getElementById('verdict').innerHTML = `<span class="tag ${r.status}">${word}</span>`
+      + r.violations.map(v => `<div style="margin-top:6px">${esc(v.rule)}: <b>${esc(v.phrase)}</b></div>`).join('');
+  } catch (e) { toast(e.message, true); }
+};
+clientPicker('client', load).catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

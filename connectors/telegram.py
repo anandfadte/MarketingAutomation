@@ -25,7 +25,7 @@ from telegram.ext import (
 )
 
 from connectors.base import BaseConnector, ConnectorHealth
-from core.approval import ProposalAlreadyDecided, get_proposal, record_decision
+from core.approval import ApprovalBlocked, ClientPaused, ProposalAlreadyDecided, get_proposal, record_decision
 from core.config import get_settings
 from core.state import Proposal
 
@@ -283,6 +283,8 @@ class TelegramApprovalConnector(BaseConnector):
             return self.handle_callback_payload(callback_data, actor=actor, notes=notes)
         except ProposalAlreadyDecided as exc:
             return {"ignored": True, "reason": str(exc)}
+        except ApprovalBlocked as exc:
+            return {"ignored": True, "blocked": True, "paused": isinstance(exc, ClientPaused), "reason": str(exc)}
 
     async def process_webhook_update(self, update_json: dict[str, Any]) -> dict[str, Any]:
         """Process a raw Telegram webhook Update JSON payload."""
@@ -332,7 +334,12 @@ class TelegramApprovalConnector(BaseConnector):
             return {"proposal_id": pid, "awaiting_reason": True}
 
         if cq.data.startswith("rrp:"):
-            from agents.review_reply_agent import handle_telegram_callback, review_reply_outcome
+            from agents.review_reply_agent import handle_telegram_callback, review_reply_block_reason, review_reply_outcome
+            reason = review_reply_block_reason(cq.data)
+            if reason:  # leave the buttons in place for later
+                async with bot:
+                    await bot.answer_callback_query(callback_query_id=cq.id, text=reason[:200], show_alert=True)
+                return {"review_reply_callback": True, "paused": True, "reason": reason}
             handle_telegram_callback(cq.data)
             async with bot:
                 await bot.answer_callback_query(callback_query_id=cq.id, text="Got it!")
@@ -349,7 +356,8 @@ class TelegramApprovalConnector(BaseConnector):
         result = self._decide_from_webhook(cq.data, f"telegram:{actor_name}")
         if result.get("ignored"):
             async with bot:
-                await bot.answer_callback_query(callback_query_id=cq.id, text="This was already decided.")
+                text = result["reason"][:200] if result.get("blocked") else "This was already decided."
+                await bot.answer_callback_query(callback_query_id=cq.id, text=text, show_alert=bool(result.get("blocked")))
             return result
 
         status_label = "APPROVED" if result["decision"] == "approve" else "REJECTED"
@@ -409,7 +417,12 @@ class TelegramApprovalConnector(BaseConnector):
                 return
 
             if cq.data.startswith("rrp:"):
-                from agents.review_reply_agent import handle_telegram_callback, review_reply_outcome
+                from agents.review_reply_agent import handle_telegram_callback, review_reply_block_reason, review_reply_outcome
+                reason = review_reply_block_reason(cq.data)
+                if reason:
+                    if cq.message:
+                        await cq.message.reply_text(reason)
+                    return
                 await asyncio.to_thread(handle_telegram_callback, cq.data)
                 if cq.message:
                     outcome = review_reply_outcome(cq.data.split(":", 2)[-1])
@@ -423,6 +436,9 @@ class TelegramApprovalConnector(BaseConnector):
                     await cq.edit_message_text(
                         text=f"{cq.message.text or ''}\n\nDecision: {status_label} by @{actor_name}"
                     )
+            except ApprovalBlocked as exc:
+                if cq.message:
+                    await cq.message.reply_text(str(exc))
             except Exception as exc:
                 logger.exception("Error processing Telegram callback: %s", exc)
                 if cq.message:

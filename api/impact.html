@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{APP_NAME}} — Proof of Value</title>
+  <link rel="stylesheet" href="/assets/features.css" />
+</head>
+<body data-app="{{APP_NAME}}">
+<header></header>
+<main>
+  <h1>Proof of value</h1>
+  <p class="sub">Counted from the platform's own records. Demo data is never counted.</p>
+  <div class="row" style="margin-bottom:16px">
+    <select id="client" aria-label="Client"></select>
+    <select id="days" aria-label="Period"><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option></select>
+    <button class="ghost" onclick="window.print()">Print</button>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="card"><h2>Time saved (estimate)</h2><div class="table-wrap"><table id="lines"></table></div></div>
+  <div class="card"><h2>Approved changes</h2><div class="table-wrap"><table id="changes"></table></div></div>
+  <details class="card"><summary>Change the assumptions</summary>
+    <form id="form" style="margin-top:10px">
+      <div id="minutes" class="row"></div>
+      <div class="row" style="margin-top:10px">
+        <label>Hourly rate (leave blank to hide money)<br><input type="number" min="0" step="any" id="rate" /></label>
+        <label>Currency<br><input id="currency" maxlength="8" /></label>
+      </div>
+      <div class="row" style="margin-top:10px"><button>Save assumptions</button></div>
+    </form>
+  </details>
+</main>
+<script src="/assets/features.js"></script>
+<script>
+let clientId = '';
+
+async function load(id) {
+  clientId = id;
+  const days = document.getElementById('days').value;
+  const d = await api(`/api/impact?days=${days}` + (id ? `&customer_id=${id}` : ''));
+  const t = d.totals, a = d.assumptions;
+  const cards = [[t.approved, 'Changes approved'], [t.published, 'Published'], [t.stopped_by_guardrails, 'Drafts stopped by brand rules'],
+    [t.digests, 'Digests produced'], [d.hours_saved_estimate + ' h', 'Estimated hours saved']];
+  if (d.value_estimate !== null) cards.push([`${a.currency} ${d.value_estimate.toLocaleString()}`, 'Estimated value of that time']);
+  document.getElementById('stats').innerHTML = cards.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  document.getElementById('lines').innerHTML = d.lines.length
+    ? '<tr><th>Work</th><th>Count</th><th>Minutes each</th><th>Hours</th></tr>' + d.lines.map(l =>
+        `<tr><td>${esc(l.label)}</td><td>${l.count}</td><td>${l.minutes_each}</td><td>${l.hours}</td></tr>`).join('')
+    : '<tr><td class="empty">No approved work in this period yet.</td></tr>';
+  document.getElementById('changes').innerHTML = d.changes.length ? d.changes.map(c =>
+    `<tr><td>${esc((c.when || '').slice(0, 10))}</td><td><b>${esc(c.customer_name)}</b><div>${esc(c.title)}</div></td>
+      <td><span class="tag">${esc(c.status.replace('_', ' '))}</span><div class="muted">by ${esc(c.approved_by || '')}</div></td></tr>`).join('')
+    : '<tr><td class="empty">Nothing yet.</td></tr>';
+  document.getElementById('minutes').innerHTML = Object.entries(a.minutes).map(([k, v]) =>
+    `<label>${esc(k.replaceAll('_', ' '))} (min)<br><input type="number" min="0" data-kind="${k}" value="${v}" style="width:120px"></label>`).join('');
+  document.getElementById('rate').value = a.hourly_rate ?? '';
+  document.getElementById('currency').value = a.currency;
+}
+
+document.getElementById('form').onsubmit = async ev => {
+  ev.preventDefault();
+  const minutes = {};
+  document.querySelectorAll('[data-kind]').forEach(i => { minutes[i.dataset.kind] = Number(i.value) || 0; });
+  const rate = document.getElementById('rate').value;
+  try {
+    await api('/api/impact/assumptions', 'PUT', { minutes, hourly_rate: rate ? Number(rate) : null, currency: document.getElementById('currency').value });
+    toast('Saved.'); await load(clientId);
+  } catch (e) { toast(e.message, true); }
+};
+document.getElementById('days').onchange = () => load(clientId).catch(e => toast(e.message, true));
+clientPicker('client', load, { allowAll: true }).catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

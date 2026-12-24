@@ -14,6 +14,7 @@ from langgraph.types import interrupt
 from sqlalchemy import desc, select, update
 
 from core.audit_log import log_event
+from core.brand import block_message, check_draft
 from core.state import AgentState, Proposal, ProposalStatus
 from db.database import get_db
 from db.models import ClientWorkspace, Customer, CustomerIntegration, ProposalRecord
@@ -23,6 +24,46 @@ logger = logging.getLogger(__name__)
 
 class ProposalAlreadyDecided(ValueError):
     """Raised when someone tries to decide a proposal that is no longer pending."""
+
+
+class ApprovalBlocked(ValueError):
+    """A rule stops this approval. The proposal stays pending."""
+
+
+class ClientPaused(ApprovalBlocked):
+    """Raised when someone tries to approve something for a paused client."""
+
+
+class GuardrailBlocked(ApprovalBlocked):
+    """Raised when the draft breaks one of the client's brand rules."""
+
+
+PAUSED_MESSAGE = "This client is paused, so nothing can be approved or published. Reactivate the client first."
+
+
+def is_proposal_on_hold(proposal: dict[str, Any]) -> bool:
+    """True while the client, or the proposal's channel, is paused."""
+    return is_client_paused(proposal["client_id"], proposal["channel"], customer_id=proposal["customer_id"])
+
+
+def _enforce_guardrails(proposal: dict[str, Any], edited: dict[str, Any] | None, actor: str) -> None:
+    result = check_draft(proposal["customer_id"], {**proposal["after_state"], **(edited or {})})
+    if result["status"] != "blocked":
+        return
+    message = block_message(result)
+    log_event(
+        event_type="guardrail_blocked",
+        customer_id=proposal["customer_id"],
+        client_id=proposal["client_id"],
+        agent_name=proposal["agent_name"],
+        proposal_id=proposal["proposal_id"],
+        thread_id=proposal["thread_id"],
+        actor=actor,
+        summary=f"[{proposal['customer_name']}] Approval of '{proposal['title']}' stopped. {message}",
+        details={"violations": result["violations"]},
+        mock=proposal["mock"],
+    )
+    raise GuardrailBlocked(message)
 
 
 def is_client_paused(
@@ -158,6 +199,13 @@ def record_decision(
 
     new_status = ProposalStatus.REJECTED if normalized in {"reject", "rejected"} else ProposalStatus.APPROVED
 
+    if new_status == ProposalStatus.APPROVED:  # rejecting stays possible while paused
+        current = get_proposal(proposal_id)
+        if current and current["status"] == ProposalStatus.PENDING.value:
+            if is_proposal_on_hold(current):
+                raise ClientPaused(PAUSED_MESSAGE)
+            _enforce_guardrails(current, edited_after_state, actor)
+
     with get_db() as db:
         rec = db.get(ProposalRecord, proposal_id)
         if rec is None:
@@ -178,6 +226,10 @@ def record_decision(
         if edited_after_state:
             rec.after_state = {**(rec.after_state or {}), **edited_after_state}
             rec.payload = {**(rec.payload or {}), **edited_after_state}
+            # Publishing reads these names, so an edit must reach them too.
+            for shown, published in (("review_reply", "reply_text"), ("llms_txt", "llms_txt_content")):
+                if shown in edited_after_state:
+                    rec.payload = {**rec.payload, published: edited_after_state[shown]}
         rec.updated_at = datetime.now(timezone.utc)
         cust = db.get(Customer, rec.customer_id)
         snapshot = _record_to_dict(rec, customer_name=cust.name if cust else "")

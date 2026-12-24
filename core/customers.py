@@ -22,6 +22,7 @@ SECRET_FIELDS = {
     "trustpilot_api_key",
     "trustpilot_api_secret",
     "geo_provider_api_key",
+    "hubspot_api_key",
 }
 
 FLAG_FIELDS = {
@@ -313,6 +314,7 @@ def build_customer_connectors(customer_id: int) -> dict[str, Any]:
     from connectors.google_ads_mock import GoogleAdsMockConnector
     from connectors.google_business_profile import GoogleBusinessProfileConnector
     from connectors.gsc_ga4 import GSCGA4Connector
+    from connectors.hubspot import HubSpotConnector
     from connectors.meta_marketing_mock import MetaMarketingMockConnector
     from connectors.pagespeed import PageSpeedConnector
     from connectors.seo_data_provider import SEODataProviderConnector
@@ -348,6 +350,7 @@ def build_customer_connectors(customer_id: int) -> dict[str, Any]:
         trustpilot_api_key = decrypt_secret(integ.trustpilot_api_key)
         trustpilot_api_secret = decrypt_secret(integ.trustpilot_api_secret)
         trustpilot_business_unit_id = integ.trustpilot_business_unit_id or ""
+        hubspot_api_key = decrypt_secret(integ.hubspot_api_key)
 
         safe_config = {
             "customer_id": customer_id,
@@ -399,6 +402,7 @@ def build_customer_connectors(customer_id: int) -> dict[str, Any]:
             api_secret=trustpilot_api_secret,
             business_unit_id=trustpilot_business_unit_id,
         ),
+        "hubspot": HubSpotConnector(api_key=hubspot_api_key),
         "geo": GeoVisibilityConnector(),
         "google_ads_mock": GoogleAdsMockConnector(),
         "meta_marketing_mock": MetaMarketingMockConnector(),

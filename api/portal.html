@@ -228,6 +228,10 @@
       </div>
       <!-- KPI grid -->
       <div class="kpi-grid" id="kpi-grid"></div>
+      <div class="panel" id="value-panel" style="display:none">
+        <div class="panel-title">What we did for you in the last 30 days</div>
+        <div id="value-rows"></div>
+      </div>
       <!-- Summary panel -->
       <div class="panel" id="summary-panel">
         <div class="panel-title">Account Summary</div>
@@ -378,11 +382,31 @@
         `<div class="panel-row"><span class="panel-key">${k}</span><span class="panel-val">${v}</span></div>`
       ).join('');
 
+      loadValue();
       document.getElementById('overview-spinner').style.display = 'none';
       document.getElementById('overview-content').style.display = 'block';
     } catch (e) {
       document.getElementById('overview-spinner').innerHTML = `<div class="empty">Failed to load overview: ${e.message}</div>`;
     }
+  }
+
+  async function loadValue() {
+    try {
+      const v = await api('/value');
+      if (!v) return;
+      const t = v.totals, s = v.visibility;
+      const rows = [
+        ['Changes approved', t.approved],
+        ['Changes published', t.published],
+        ['Drafts stopped by your brand rules', t.stopped_by_guardrails],
+        ['Performance digests', t.digests],
+      ];
+      if (s.answers_counted) rows.push(['AI answers that name you', `${s.mention_rate}% of ${s.answers_counted}`]);
+      v.changes.forEach(c => rows.push([esc((c.when || '').slice(0, 10)), esc(c.title)]));
+      document.getElementById('value-rows').innerHTML = rows.map(([k, val]) =>
+        `<div class="panel-row"><span class="panel-key">${k}</span><span class="panel-val">${val}</span></div>`).join('');
+      document.getElementById('value-panel').style.display = 'block';
+    } catch (e) { /* the rest of the overview still works */ }
   }
 
   /* ── Channels ── */

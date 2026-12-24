@@ -15,7 +15,7 @@ from agents.content_agent import ContentAgent
 from agents.google_ads_agent import GoogleAdsAgent
 from agents.meta_ads_agent import MetaAdsAgent
 from agents.seo_visibility_agent import SEOVisibilityAgent
-from core.approval import approval_gate_node, list_thread_proposals, mark_proposal_executed
+from core.approval import approval_gate_node, is_proposal_on_hold, list_thread_proposals, mark_proposal_executed
 from core.customers import get_customer, record_run_history
 from core.state import AgentRoute, AgentState, ProposalStatus
 from db.database import get_checkpointer, get_db
@@ -253,6 +253,10 @@ def resume_proposal_decision(
         config = {"configurable": {"thread_id": thread_id}}
         snapshot = graph.get_state(config)
         staged = list_thread_proposals(thread_id)
+        approved = [p for p in staged if p["status"] == ProposalStatus.APPROVED.value]
+        all_decided = not any(p["status"] == ProposalStatus.PENDING.value for p in staged)
+        if all_decided and any(is_proposal_on_hold(p) for p in approved):
+            return _withhold_while_paused(thread_id, approved)
         if not snapshot or not snapshot.next:
             return _finish_without_checkpoint(thread_id, staged)
 
@@ -282,6 +286,26 @@ def resume_proposal_decision(
             "status": "completed",
             "execution_results": result.get("execution_results", []),
         }
+
+
+def _withhold_while_paused(thread_id: str, approved: list[dict[str, Any]]) -> dict[str, Any]:
+    """Close a run without publishing: something was approved, then the client was paused."""
+    results: list[dict[str, Any]] = []
+    for prop in approved:
+        outcome = {
+            "success": False,
+            "manual_required": True,
+            "message": "Not published: the client was paused. Run the check again once the client is active.",
+        }
+        mark_proposal_executed(
+            proposal_id=prop["proposal_id"],
+            status=ProposalStatus.FAILED,
+            execution_result=outcome,
+            actor="system",
+        )
+        results.append({"proposal_id": prop["proposal_id"], "final_status": ProposalStatus.FAILED.value, **outcome})
+    _mark_run_completed(thread_id)
+    return {"thread_id": thread_id, "status": "withheld_client_paused", "execution_results": results}
 
 
 def _partially_decided(thread_id: str, remaining: int) -> dict[str, Any]:

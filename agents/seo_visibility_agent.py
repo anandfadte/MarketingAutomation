@@ -26,6 +26,8 @@ from connectors.pagespeed import PageSpeedConnector
 from connectors.seo_data_provider import SEODataProviderConnector
 from connectors.trustpilot import TrustpilotConnector
 from connectors.wordpress_cms import WordPressCMSConnector
+from core.ai_visibility import summary as visibility_summary
+from core.brand import brand_prompt
 from core.approval import is_client_paused, mark_proposal_executed
 from core.audit_log import log_event
 from core.config import get_settings
@@ -552,7 +554,7 @@ class SEOVisibilityAgent:
                     "You are a senior technical & on-page SEO specialist. Write a higher-CTR title tag "
                     "(<= 60 chars) and meta description (<= 155 chars) grounded strictly in the provided "
                     "current metadata and GSC query data. Return JSON keys: title_tag, meta_description, rationale."
-                ),
+                ) + brand_prompt(customer_id),
                 user_prompt=(
                     f"URL: {page_url}\n"
                     f"Current title: {current_title}\n"
@@ -650,7 +652,7 @@ class SEOVisibilityAgent:
                     "You are a thoughtful customer-experience and reputation manager. Draft a polite, "
                     "concise, brand-safe public reply to this customer review. Never invent facts or offer "
                     "unauthorized refunds. Return JSON keys: reply_text, rationale."
-                ),
+                ) + brand_prompt(customer_id),
                 user_prompt=(
                     f"Platform: {platform}\nAuthor: {author}\nRating: {rating}/5\n"
                     f"Comment: {comment or '(rating only, no text)'}"
@@ -995,8 +997,13 @@ class SEOVisibilityAgent:
         geo_readiness_findings: list[dict[str, Any]] | None = None,
         proposals: list[Proposal],
         errors: list[str],
+        search_checked: bool = True,
+        speed_checked: bool = True,
     ) -> str:
-        """Render a single Telegram-friendly weekly SEO & Visibility digest."""
+        """Render a single Telegram-friendly weekly SEO & Visibility digest.
+
+        A section that had no data says "not checked", never that all is well.
+        """
         # LLM executive summary (prepended if LLM is available)
         narrative = ""
         try:
@@ -1019,7 +1026,7 @@ class SEOVisibilityAgent:
                 ),
                 fallback={"summary": ""},
             )
-            narrative = str(llm_out.get("summary") or "").strip()
+            narrative = str(llm_out.get("summary") or "").strip() if search_checked or speed_checked else ""
         except Exception:
             pass
 
@@ -1029,22 +1036,29 @@ class SEOVisibilityAgent:
         ]
         if narrative:
             lines += ["", f"Summary: {narrative}"]
+        tech_count = f"{len(tech_issues)} issues" if tech_issues or search_checked or speed_checked else "not checked"
         lines += [
             "",
-            f"1. Technical Health ({len(tech_issues)} issues)",
+            f"1. Technical Health ({tech_count})",
         ]
-        if tech_issues:
-            for item in tech_issues[:5]:
-                lines.append(f"  - [{item['severity'].upper()}] {item['summary']}")
-        else:
+        for item in tech_issues[:5]:
+            lines.append(f"  - [{item['severity'].upper()}] {item['summary']}")
+        if not tech_issues and (search_checked or speed_checked):
             lines.append("  - No technical or Core Web Vitals regressions detected.")
+        if not speed_checked:
+            lines.append("  - Page speed: not checked, no result was returned.")
+        if not search_checked:
+            lines.append("  - Search Console (sitemaps, indexing): not checked, it is not connected or could not be read.")
 
-        lines.append(f"\n2. Ranking Movements ({len(ranking_movements)} notable shifts)")
+        movement_count = f"{len(ranking_movements)} notable shifts" if search_checked else "not checked"
+        lines.append(f"\n2. Ranking Movements ({movement_count})")
         if ranking_movements:
             for m in ranking_movements[:5]:
                 lines.append(f"  - [{m['direction'].upper()}] {m['summary']}")
-        else:
+        elif search_checked:
             lines.append("  - No significant week-over-week ranking movements detected.")
+        else:
+            lines.append("  - Not checked: no search data. Connect Google Search Console.")
 
         lines.append("\n3. Competitor Keyword Gap")
         if seo_provider_note:
@@ -1061,8 +1075,10 @@ class SEOVisibilityAgent:
         if decay_items:
             for d in decay_items[:3]:
                 lines.append(f"  - {d['summary']}")
-        else:
+        elif search_checked:
             lines.append("  - No content decay alerts.")
+        else:
+            lines.append("  - Content decay: not checked, no search data.")
         if internal_links:
             for ln in internal_links[:3]:
                 lines.append(f"  - {ln['summary']}")
@@ -1070,18 +1086,23 @@ class SEOVisibilityAgent:
         redirects = len(crawl_hygiene.get("redirect_chains", []))
         dupes = len(crawl_hygiene.get("duplicates", []))
         orphans = len(crawl_hygiene.get("orphan_pages", []))
-        lines.append(f"  - Crawl hygiene: {redirects} redirect chains, {dupes} duplicate signals, {orphans} orphan pages.")
+        if crawl_hygiene.get("pages") or redirects or dupes or orphans:
+            lines.append(f"  - Crawl hygiene: {redirects} redirect chains, {dupes} duplicate signals, {orphans} orphan pages.")
+        else:
+            lines.append("  - Crawl hygiene: not checked, no page could be read.")
 
         lines.append("\n5. GEO Readiness & AI Visibility")
         if geo_readiness_findings:
             for gf in geo_readiness_findings:
                 lines.append(f"  - {gf['summary']}")
-        lines.append(f"  - [DEMO DATA / PLACEHOLDER] {geo_data.get('status_note', 'AI visibility tracking not yet connected to a live provider.')}")
-        for eng in geo_data.get("engines", []):
-            lines.append(
-                f"  - [MOCK] {eng['engine']}: mention rate {int(eng['brand_mention_rate']*100)}%, "
-                f"citation share {int(eng['citation_share']*100)}%"
-            )
+        if geo_data.get("mock"):
+            lines.append(f"  - {geo_data.get('status_note', 'AI visibility tracking not yet connected to a live provider.')}")
+        else:
+            for eng in geo_data.get("engines", []):
+                lines.append(
+                    f"  - {eng['engine']}: mention rate {int(eng['brand_mention_rate']*100)}%, "
+                    f"citation share {int(eng['citation_share']*100)}%"
+                )
 
         lines.append(f"\n6. Staged Approval Proposals ({len(proposals)})")
         if proposals:
@@ -1179,6 +1200,11 @@ class SEOVisibilityAgent:
 
         # 6. GEO / AI Visibility placeholder + Concrete GEO readiness checks (F035)
         geo_data = geo_conn.fetch_data(site_url=site_url, brand_name=params.get("brand_name", customer_name))
+        tracked = visibility_summary(customer_id)
+        if tracked["answers_counted"]:
+            geo_data["status_note"] = (
+                f"AI visibility: named in {tracked['mention_rate']}% of {tracked['answers_counted']} tracked AI answers."
+            )
         geo_readiness = params.get("geo_readiness_override")
         if geo_readiness is None:
             geo_readiness = self.fetch_geo_readiness(
@@ -1264,6 +1290,9 @@ class SEOVisibilityAgent:
             geo_readiness_findings=geo_readiness_findings,
             proposals=proposals,
             errors=errors,
+            search_checked=gsc_data.get("configured", True) is not False
+            and bool(gsc_data.get("current_queries") or gsc_data.get("previous_queries")),
+            speed_checked=bool(psi_data.get("results")),
         )
 
         insights: list[dict[str, Any]] = [

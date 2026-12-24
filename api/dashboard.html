@@ -500,6 +500,11 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
       Overview
     </a>
+    <a href="/actions" class="nav-link">Action Center</a>
+    <a href="/audit" class="nav-link">Audit</a>
+    <a id="visibility-link" href="/visibility" class="nav-link">AI Visibility</a>
+    <a id="brand-link" href="/brand" class="nav-link">Brand Rules</a>
+    <a id="impact-link" href="/impact" class="nav-link">Value</a>
     <a href="/admin" class="nav-link">Admin</a>
     <a href="/auth/logout" class="nav-link">Sign Out</a>
   </nav>
@@ -947,7 +952,11 @@
         body: JSON.stringify({ decision, actor: 'dashboard_user', ...extra }),
       });
       const data = await res.json();
-      showToast(`Proposal ${decision}d`, decision === 'approve' ? 'ok' : 'err');
+      if (!res.ok) {
+        showToast(data.detail || 'The decision was not saved.', 'err');
+      } else {
+        showToast(`Proposal ${decision}d`, decision === 'approve' ? 'ok' : 'err');
+      }
       await refreshCustomerScope();
     } catch (err) {
       showToast('Decision error: ' + err.message, 'err');
@@ -1010,6 +1019,15 @@
       return `<label for="${id}">${escHtml(k)}</label><input id="${id}" type="text" value="${escHtml(v)}" />`;
     }).join('');
     return `<div id="editor-${p.proposal_id}" class="inline-editor">${fields}<div class="proposal-actions"><button class="btn-approve" onclick="saveEditAndApprove('${p.proposal_id}')">Save &amp; Approve</button><button class="btn-secondary btn-sm" onclick="toggleInlineEditor('${p.proposal_id}')">Cancel</button></div></div>`;
+  }
+
+  function guardrailHtml(g) {
+    if (!g) return '';
+    if (g.status === 'pass') return '<div style="font-size:12px;color:#34d399;margin-bottom:8px;">Brand check passed</div>';
+    const colour = g.status === 'blocked' ? '#f87171' : '#fbbf24';
+    const head = g.status === 'blocked' ? 'Brand check: blocked until edited' : 'Brand check: warnings';
+    const list = g.violations.map(v => `${v.rule}: ${v.phrase}`).join('; ');
+    return `<div style="font-size:12px;color:${colour};margin-bottom:8px;">${head}. ${escHtml(list)}</div>`;
   }
 
   function formatDiff(before, after) {
@@ -1154,6 +1172,7 @@
             </div>
             <div class="proposal-meta">${escHtml(p.agent_name)} · ${escHtml(p.channel)} · ${escHtml(p.action_type)}</div>
             <div class="diff-block">${escHtml(diff)}</div>
+            ${guardrailHtml(p.guardrail)}
             ${actionsHtml}
           </div>`;
       }).join('');

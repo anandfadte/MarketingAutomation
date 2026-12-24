@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{APP_NAME}} — Action Center</title>
+  <link rel="stylesheet" href="/assets/features.css" />
+</head>
+<body data-app="{{APP_NAME}}">
+<header></header>
+<main>
+  <h1>Action center</h1>
+  <p class="sub">Everything across all clients that needs a person, most urgent first.</p>
+  <div class="stats" id="stats"></div>
+  <div class="card">
+    <div class="row">
+      <select id="f-severity" aria-label="Urgency"><option value="">All urgency</option><option value="high">Urgent</option><option value="medium">Normal</option><option value="low">Low</option></select>
+      <select id="f-client" aria-label="Client"><option value="">All clients</option></select>
+      <button id="bulk" disabled>Approve selected</button>
+      <button class="ghost" id="select-all">Select all ready</button>
+    </div>
+    <div class="table-wrap" style="margin-top:12px"><table id="queue"></table></div>
+  </div>
+</main>
+<script src="/assets/features.js"></script>
+<script>
+const KIND = {approval: 'Approval', brand: 'Brand rule', review: 'Review reply', failed: 'Failed', manual: 'Apply by hand',
+  threshold: 'Threshold', quiet: 'Quiet account', setup: 'Setup'};
+let queue = [];
+const selected = new Set();
+
+function render() {
+  const sev = document.getElementById('f-severity').value;
+  const client = document.getElementById('f-client').value;
+  const rows = queue.filter(i => (!sev || i.severity === sev) && (!client || String(i.customer_id) === client));
+  document.getElementById('queue').innerHTML = rows.length ? rows.map(i => `
+    <tr><td>${i.can_bulk ? `<input type="checkbox" data-id="${i.proposal_id}" ${selected.has(i.proposal_id) ? 'checked' : ''} aria-label="Select">` : ''}</td>
+      <td><span class="tag ${i.severity}">${KIND[i.kind]}</span>${i.demo ? ' <span class="tag">Demo</span>' : ''}</td>
+      <td><b>${esc(i.customer_name)}</b><div>${esc(i.title)}</div><div class="muted">${esc(i.detail)}</div></td>
+      <td>${i.kind === 'manual' ? `<button class="ghost" data-done="${i.proposal_id}">Mark done</button>`
+        : `<a class="btn ghost" href="${esc(i.link)}">Open</a>`}</td></tr>`).join('')
+    : '<tr><td class="empty">Nothing waiting. All clear.</td></tr>';
+  const bulk = document.getElementById('bulk');
+  bulk.disabled = !selected.size;
+  bulk.textContent = selected.size ? `Approve selected (${selected.size})` : 'Approve selected';
+}
+
+async function load() {
+  const data = await api('/api/actions');
+  queue = data.items;
+  selected.forEach(id => { if (!queue.some(i => i.proposal_id === id && i.can_bulk)) selected.delete(id); });
+  document.getElementById('stats').innerHTML = [[data.counts.high, 'Urgent'], [data.counts.medium, 'Normal'], [data.counts.low, 'Low'],
+    [`${data.clients_needing_attention}/${data.clients_total}`, 'Clients needing attention']]
+    .map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+  const select = document.getElementById('f-client');
+  const current = select.value;
+  const names = new Map(queue.map(i => [String(i.customer_id), i.customer_name]));
+  select.innerHTML = '<option value="">All clients</option>' + [...names].map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('');
+  select.value = names.has(current) ? current : '';
+  render();
+}
+
+document.getElementById('queue').addEventListener('change', ev => {
+  const id = ev.target.dataset.id;
+  if (!id) return;
+  ev.target.checked ? selected.add(id) : selected.delete(id);
+  render();
+});
+document.getElementById('queue').addEventListener('click', async ev => {
+  const id = ev.target.dataset.done;
+  if (!id) return;
+  try { await api(`/proposals/${id}/mark-applied`, 'POST'); toast('Marked as done.'); await load(); }
+  catch (e) { toast(e.message, true); }
+});
+document.getElementById('select-all').onclick = () => {
+  const sev = document.getElementById('f-severity').value;
+  const client = document.getElementById('f-client').value;
+  queue.filter(i => i.can_bulk && (!sev || i.severity === sev) && (!client || String(i.customer_id) === client))
+    .forEach(i => selected.add(i.proposal_id));
+  render();
+};
+document.getElementById('bulk').onclick = async () => {
+  if (!confirm(`Approve ${selected.size} change(s)? Approved changes can be published.`)) return;
+  const button = document.getElementById('bulk');
+  button.disabled = true;
+  let ok = 0; const refused = [];
+  for (const id of [...selected]) {
+    try { await api(`/proposals/${id}/decide`, 'POST', { decision: 'approve', actor: 'dashboard_user' }); ok++; }
+    catch (e) { refused.push(e.message); }
+    selected.delete(id);
+  }
+  toast(`${ok} approved.` + (refused.length ? ` ${refused.length} not approved: ${refused[0]}` : ''), refused.length > 0);
+  await load();
+};
+document.getElementById('f-severity').onchange = render;
+document.getElementById('f-client').onchange = render;
+load().catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

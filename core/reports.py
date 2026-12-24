@@ -31,6 +31,13 @@ def _parse_window(start_date: str | None, end_date: str | None) -> tuple[date, d
     return start_d, end_d, start_dt, end_dt
 
 
+def client_safe_digest(markdown: str) -> str:
+    """Drop invented figures from a digest before a client sees it (older runs still contain them)."""
+    return "\n".join(
+        line for line in (markdown or "").splitlines() if "[MOCK]" not in line and "[DEMO DATA" not in line
+    )
+
+
 def is_smtp_configured() -> bool:
     s = get_settings()
     return bool(s.smtp_host and s.smtp_from_email)
@@ -52,10 +59,23 @@ def build_customer_weekly_report(
     end_iso = end_d.isoformat()
 
     with get_db() as db:
+        # Demo runs and proposals are for the agency's eyes only; remember them so their history is hidden too.
+        demo_threads = set(db.scalars(
+            select(RunHistoryRecord.thread_id).where(
+                RunHistoryRecord.customer_id == customer_id, RunHistoryRecord.mock.is_(True)
+            )
+        ).all())
+        demo_proposals = set(db.scalars(
+            select(ProposalRecord.proposal_id).where(
+                ProposalRecord.customer_id == customer_id, ProposalRecord.mock.is_(True)
+            )
+        ).all())
+
         runs = db.scalars(
             select(RunHistoryRecord)
             .where(
                 RunHistoryRecord.customer_id == customer_id,
+                RunHistoryRecord.mock.is_not(True),
                 RunHistoryRecord.started_at >= start_dt,
                 RunHistoryRecord.started_at <= end_dt,
             )
@@ -66,6 +86,7 @@ def build_customer_weekly_report(
             select(ProposalRecord)
             .where(
                 ProposalRecord.customer_id == customer_id,
+                ProposalRecord.mock.is_not(True),
                 ProposalRecord.created_at >= start_dt,
                 ProposalRecord.created_at <= end_dt,
             )
@@ -77,6 +98,7 @@ def build_customer_weekly_report(
             select(ProposalRecord)
             .where(
                 ProposalRecord.customer_id == customer_id,
+                ProposalRecord.mock.is_not(True),
                 ProposalRecord.action_type == "onpage_update",
                 ProposalRecord.status.in_(["executed", "approved_manual"]),
             )
@@ -93,6 +115,9 @@ def build_customer_weekly_report(
     audit_rows = [
         r for r in raw_audit_rows
         if r.get("event_type") not in {"customer_onboarded", "customer_settings_updated", "kill_switch_updated"}
+        and not r.get("mock")
+        and r.get("thread_id") not in demo_threads
+        and r.get("proposal_id") not in demo_proposals
     ]
 
     # Categorize insights from actual runs in this window
@@ -113,10 +138,12 @@ def build_customer_weekly_report(
                 "mock": bool(r.mock),
                 "proposal_count": r.proposal_count,
                 "started_at": r.started_at.isoformat() if r.started_at else None,
-                "digest_markdown": r.digest_markdown or "",
+                "digest_markdown": client_safe_digest(r.digest_markdown),
             }
         )
         for ins in r.insights or []:
+            if ins.get("mock"):
+                continue
             itype = ins.get("type", "")
             if itype == "technical_health":
                 technical_issues.append(ins)

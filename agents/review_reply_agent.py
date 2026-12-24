@@ -7,6 +7,9 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
+from core.approval import PAUSED_MESSAGE, is_client_paused
+from core.audit_log import log_event
+from core.brand import block_message, brand_prompt, check_draft
 from db.database import get_db
 from db.models import CustomerIntegration, ReviewReplyProposal
 
@@ -36,8 +39,9 @@ def _draft_reply(review: dict[str, Any], customer_name: str) -> str | None:
             f"Review text: {text[:800]}\n\n"
             "Write a professional reply to this review."
         )
+        rules = brand_prompt(review["customer_id"]) if review.get("customer_id") else ""
         result = generate_structured_text(
-            system_prompt=_REPLY_SYSTEM,
+            system_prompt=_REPLY_SYSTEM + rules,
             user_prompt=prompt,
             fallback={"reply": ""},
         )
@@ -130,7 +134,7 @@ def process_customer_reviews(customer_id: int, customer_name: str) -> int:
                     continue
 
                 draft = _draft_reply(
-                    {**review, "platform": platform_key},
+                    {**review, "platform": platform_key, "customer_id": customer_id},
                     customer_name,
                 )
                 if not draft:
@@ -164,6 +168,39 @@ def process_customer_reviews(customer_id: int, customer_name: str) -> int:
     return created
 
 
+def review_reply_block_reason(callback_data: str) -> str | None:
+    """Why this approval must wait (client paused or brand rule broken), or None."""
+    parts = callback_data.split(":", 2)
+    if len(parts) != 3 or parts[:2] != ["rrp", "approve"]:
+        return None
+    with get_db() as db:
+        proposal = db.get(ReviewReplyProposal, parts[2])
+        if proposal is None or proposal.status != "pending":
+            return None
+        customer_id, draft = proposal.customer_id, proposal.draft_reply
+    if is_client_paused(f"customer-{customer_id}", "reputation", customer_id=customer_id):
+        return PAUSED_MESSAGE
+    result = check_draft(customer_id, {"review_reply": draft})
+    if result["status"] != "blocked":
+        return None
+    message = block_message(result)
+    log_event(
+        event_type="guardrail_blocked",
+        customer_id=customer_id,
+        client_id=f"customer-{customer_id}",
+        agent_name="review_reply_agent",
+        proposal_id=parts[2],
+        actor="human",
+        summary=f"Review reply stopped. {message}",
+        details={"violations": result["violations"]},
+    )
+    return message
+
+
+def review_reply_on_hold(callback_data: str) -> bool:
+    return review_reply_block_reason(callback_data) is not None
+
+
 def handle_telegram_callback(callback_data: str, customer_id_hint: int | None = None) -> bool:
     """
     Handle Telegram callback_data of form 'rrp:approve:{id}' or 'rrp:reject:{id}'.
@@ -175,6 +212,9 @@ def handle_telegram_callback(callback_data: str, customer_id_hint: int | None = 
     if len(parts) != 3:
         return False
     _, action, proposal_id = parts
+    if review_reply_on_hold(callback_data):
+        logger.info("Review reply %s stays pending: approval is on hold.", proposal_id)
+        return True
 
     with get_db() as db:
         proposal = db.get(ReviewReplyProposal, proposal_id)

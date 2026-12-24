@@ -277,3 +277,62 @@ class ReviewReplyProposal(Base):
     telegram_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SiteAudit(Base):
+    """One instant website audit, for a prospect or an existing client."""
+
+    __tablename__ = "site_audits"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: str(uuid4()))
+    customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    url: Mapped[str] = mapped_column(String(512), nullable=False)
+    domain: Mapped[str] = mapped_column(String(255), nullable=False)
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class BrandProfile(Base):
+    """Per-client brand rules that AI drafts are checked against."""
+
+    __tablename__ = "brand_profiles"
+
+    customer_id: Mapped[int] = mapped_column(Integer, ForeignKey("customers.id", ondelete="CASCADE"), primary_key=True)
+    tone: Mapped[str] = mapped_column(Text, default="")
+    audience: Mapped[str] = mapped_column(Text, default="")
+    brand_names: Mapped[list] = mapped_column(JSON, default=list)
+    competitor_names: Mapped[list] = mapped_column(JSON, default=list)
+    banned_phrases: Mapped[list] = mapped_column(JSON, default=list)
+    caution_phrases: Mapped[list] = mapped_column(JSON, default=list)
+    block_risky_claims: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class VisibilityPrompt(Base):
+    """A buyer question tracked across AI engines for one client."""
+
+    __tablename__ = "visibility_prompts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer_id: Mapped[int] = mapped_column(Integer, ForeignKey("customers.id", ondelete="CASCADE"), index=True, nullable=False)
+    text: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class VisibilityAnswer(Base):
+    """One AI answer, kept as evidence, with what it said about the brand."""
+
+    __tablename__ = "visibility_answers"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: str(uuid4()))
+    customer_id: Mapped[int] = mapped_column(Integer, ForeignKey("customers.id", ondelete="CASCADE"), index=True, nullable=False)
+    prompt_text: Mapped[str] = mapped_column(String(500), nullable=False)
+    engine: Mapped[str] = mapped_column(String(64), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), default="api")  # api | pasted
+    answer: Mapped[str] = mapped_column(Text, default="")
+    mentioned: Mapped[bool] = mapped_column(Boolean, default=False)
+    cited: Mapped[bool] = mapped_column(Boolean, default=False)
+    position: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    competitors: Mapped[list] = mapped_column(JSON, default=list)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)

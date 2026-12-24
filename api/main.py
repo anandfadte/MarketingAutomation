@@ -22,8 +22,12 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from agents.orchestrator import resume_proposal_decision, run_agent_workflow
+from api.features import router as features_router
 from connectors.telegram import TelegramApprovalConnector
-from core.approval import get_proposal, list_proposals, record_decision
+from core.approval import ApprovalBlocked, ClientPaused, GuardrailBlocked, get_proposal, list_proposals, record_decision
+from core.ai_visibility import summary as visibility_summary
+from core.brand import check_draft
+from core.impact import build_ledger
 from core.audit_log import list_audit_logs, log_event
 from core.auth import (
     SESSION_COOKIE_NAME,
@@ -249,6 +253,9 @@ def _extract_session_user(request: Request) -> str | None:
     bearer_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
     payload = verify_session_token(cookie_token or bearer_token)
     return str(payload["sub"]) if payload and "sub" in payload else None
+
+
+app.include_router(features_router)
 
 
 @app.middleware("http")
@@ -1129,10 +1136,7 @@ def get_customer_hubspot_snapshot(customer_id: int) -> dict[str, Any]:
     cust = get_customer(customer_id)
     if cust is None:
         raise HTTPException(status_code=404, detail=f"Customer {customer_id} not found.")
-    cfg = get_customer_integrations(customer_id)
-    api_key = cfg.get("hubspot_api_key") or ""
-    from connectors.hubspot import HubSpotConnector
-    hs = HubSpotConnector(api_key=api_key)
+    hs = build_customer_connectors(customer_id)["hubspot"]
     return {"customer_id": customer_id, "customer_name": cust["name"], **hs.get_snapshot()}
 
 
@@ -1241,10 +1245,8 @@ def _record_kpi_snapshot(customer_id: int) -> int:
         # HubSpot snapshot
         hubspot_open_deals = None
         try:
-            hs_key = cfg.get("hubspot_api_key") or ""
-            if hs_key:
-                from connectors.hubspot import HubSpotConnector
-                hs = HubSpotConnector(api_key=hs_key)
+            hs = build_customer_connectors(customer_id)["hubspot"]
+            if hs.enabled:
                 snap = hs.get_deals_summary()
                 hubspot_open_deals = snap.get("open_deal_count")
         except Exception:
@@ -1681,6 +1683,9 @@ def run_content_skeleton(body: AgentRunRequest) -> dict[str, Any]:
 def send_customer_digest_email(customer_id: int, run_id: str | None = None) -> dict[str, Any]:
     """Send the latest (or a specific) digest run to the customer's contact_email via SMTP."""
     from connectors.email_sender import send_digest_email
+    from core.reports import client_safe_digest
+    from db.models import Customer
+    from sqlalchemy import select
     with get_db() as db:
         customer = db.get(Customer, customer_id)
         if customer is None:
@@ -1696,12 +1701,15 @@ def send_customer_digest_email(customer_id: int, run_id: str | None = None) -> d
             record = db.get(RunHistoryRecord, run_id)
             if record is None or record.customer_id != customer_id:
                 raise HTTPException(status_code=404, detail="Run not found")
+            if record.mock:
+                raise HTTPException(status_code=422, detail="This run holds demo data, so it cannot be sent to a client.")
         else:
             record = db.scalars(
                 select(RunHistoryRecord)
                 .where(
                     RunHistoryRecord.customer_id == customer_id,
                     RunHistoryRecord.digest_markdown != "",
+                    RunHistoryRecord.mock.is_not(True),
                 )
                 .order_by(RunHistoryRecord.started_at.desc())
             ).first()
@@ -1712,7 +1720,7 @@ def send_customer_digest_email(customer_id: int, run_id: str | None = None) -> d
             to_email=customer.contact_email,
             to_name=customer.contact_name or "",
             customer_name=customer.name,
-            digest_markdown=record.digest_markdown,
+            digest_markdown=client_safe_digest(record.digest_markdown),
         )
     if result["ok"]:
         return {
@@ -1749,13 +1757,17 @@ def get_proposals(
     agent_name: str | None = None,
     limit: int = Query(50, ge=1, le=200),
 ) -> list[dict[str, Any]]:
-    return list_proposals(
+    proposals = list_proposals(
         customer_id=customer_id,
         client_id=client_id,
         status=status,
         agent_name=agent_name,
         limit=limit,
     )
+    for p in proposals:
+        if p["status"] == "pending":
+            p["guardrail"] = check_draft(p["customer_id"], p["after_state"])
+    return proposals
 
 
 @app.get("/proposals/{proposal_id}")
@@ -1778,6 +1790,8 @@ def decide_proposal(proposal_id: str, body: DecisionRequest) -> dict[str, Any]:
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ApprovalBlocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1863,9 +1877,23 @@ def _portal_customer_id(request: Request) -> int | None:
     if not payload:
         return None
     try:
-        return int(payload["sub"])
+        customer_id = int(str(payload["sub"]).split(":", 1)[0])
     except (KeyError, ValueError):
         return None
+
+    # Checked on every request, so switching access off (or setting a new password) ends open sessions.
+    from db.models import Customer
+    with get_db() as db:
+        cust = db.get(Customer, customer_id)
+        if cust is None or not cust.portal_enabled or payload["sub"] != _portal_session_subject(cust):
+            return None
+    return customer_id
+
+
+def _portal_session_subject(cust) -> str:
+    """Tie a portal session to the password it was opened with."""
+    fingerprint = hashlib.sha256((cust.portal_password_hash or "").encode("utf-8")).hexdigest()[:16]
+    return f"{cust.id}:{fingerprint}"
 
 
 def _require_portal(request: Request) -> int:
@@ -1918,7 +1946,7 @@ def portal_login(body: PortalLoginRequest) -> JSONResponse:
             raise HTTPException(status_code=401, detail="Portal access not configured.")
         if not verify_password(body.password, cust.portal_password_hash):
             raise HTTPException(status_code=401, detail="Invalid username or password.")
-        token = create_session_token(str(cust.id), ttl_hours=24, audience=PORTAL_AUDIENCE)
+        token = create_session_token(_portal_session_subject(cust), ttl_hours=24, audience=PORTAL_AUDIENCE)
         resp = JSONResponse(content={"authenticated": True, "customer_id": cust.id})
         resp.set_cookie(key=_PORTAL_COOKIE, value=token, httponly=True, samesite="lax", secure=False, max_age=86400)
         return resp
@@ -1956,6 +1984,7 @@ def portal_overview(request: Request) -> dict[str, Any]:
         pending_count = db.query(ProposalRecord).filter(
             ProposalRecord.customer_id == customer_id,
             ProposalRecord.status == "pending",
+            ProposalRecord.mock.is_not(True),
         ).count()
 
         # Health score (same algo as alerts.py)
@@ -1990,6 +2019,19 @@ def portal_overview(request: Request) -> dict[str, Any]:
             "can_approve": bool(cust.portal_can_approve),
             "flags": flags,
         }
+
+
+@app.get("/portal/api/value")
+def portal_value(request: Request) -> dict[str, Any]:
+    """What was done for this client in the last 30 days. Agency rates and staff names are left out."""
+    customer_id = _require_portal(request)
+    ledger = build_ledger(customer_id=customer_id, days=30)
+    visibility = visibility_summary(customer_id)
+    return {
+        "totals": ledger["totals"],
+        "changes": [{k: c[k] for k in ("title", "status", "when")} for c in ledger["changes"][:10]],
+        "visibility": {k: visibility[k] for k in ("answers_counted", "mention_rate", "share_of_voice")},
+    }
 
 
 @app.get("/portal/api/metrics-history")
@@ -2040,7 +2082,7 @@ def portal_proposals(request: Request) -> list[dict[str, Any]]:
         can_approve = bool(cust and cust.portal_can_approve)
         rows = db.scalars(
             select(ProposalRecord)
-            .where(ProposalRecord.customer_id == customer_id)
+            .where(ProposalRecord.customer_id == customer_id, ProposalRecord.mock.is_not(True))
             .order_by(desc(ProposalRecord.created_at))
             .limit(50)
         ).all()
@@ -2097,7 +2139,7 @@ def portal_decide_proposal(
         if cust is None or not cust.portal_can_approve:
             raise HTTPException(status_code=403, detail="Approvals are not enabled for your account. Please contact your account manager.")
         rec = db.get(ProposalRecord, proposal_id)
-        if rec is None or rec.customer_id != customer_id:
+        if rec is None or rec.customer_id != customer_id or rec.mock:
             raise HTTPException(status_code=404, detail="Proposal not found.")
         if rec.status != "pending":
             raise HTTPException(status_code=409, detail=f"This proposal was already {rec.status.replace('_', ' ')}.")
@@ -2107,6 +2149,14 @@ def portal_decide_proposal(
     notes = (body.notes or "").strip() or None
     try:
         record_decision(proposal_id=proposal_id, decision=body.decision, actor=actor, notes=notes)
+    except ClientPaused as exc:
+        raise HTTPException(
+            status_code=409, detail="Approvals are paused on your account. Please contact your account manager."
+        ) from exc
+    except GuardrailBlocked as exc:
+        raise HTTPException(
+            status_code=409, detail="Your agency is still revising this draft, so it cannot be approved yet."
+        ) from exc
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
