@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{APP_NAME}} — Morning Brief</title>
+  <link rel="stylesheet" href="/assets/features.css" />
+  <style>
+    .brief-head{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+    .brief-head h2{margin:0;margin-right:auto}
+    .note{margin:6px 0 10px;font-size:14px}
+    h3{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:14px 0 6px}
+    ul.lines{list-style:none}
+    ul.lines li{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--border)}
+    ul.lines li .tag{flex:none;min-width:74px;text-align:center}
+    ul.lines a{color:var(--text)}
+    details summary{cursor:pointer}
+    .switch{display:flex;gap:6px;align-items:center;margin:0;font-size:13px;color:var(--dim)}
+  </style>
+</head>
+<body data-app="{{APP_NAME}}">
+<header></header>
+<main>
+  <h1>Morning brief</h1>
+  <p class="sub">What the account manager agent checked, what it drafted, and what needs you. It never publishes anything without your approval.</p>
+  <div class="card">
+    <div class="row">
+      <button id="run-all">Run the agent now</button>
+      <label class="switch"><input type="checkbox" id="schedule" /> Run every morning</label>
+      <span class="muted" id="next-run"></span>
+    </div>
+    <div class="muted" id="ai-status" style="margin-top:8px"></div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div id="clients" aria-live="polite"></div>
+  <div class="card"><h2>Activity log</h2><div class="table-wrap"><table id="log"></table></div></div>
+</main>
+<script src="/assets/features.js"></script>
+<script>
+let polling;
+const when = iso => iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+const URGENCY = { high: 'Urgent', medium: 'Normal', low: 'Note' };
+const STEP = { ok: 'good', skipped: 'warn', failed: 'bad' };
+const STEP_LABEL = { ok: 'Done', skipped: 'Not done', failed: 'Failed' };
+const safeLink = url => (url && url.startsWith('/') && !url.startsWith('//')) ? url : '';
+
+function line(severity, label, title, detail, link) {
+  const text = safeLink(link) ? `<a href="${esc(link)}">${esc(title)}</a>` : esc(title);
+  return `<li><span class="tag ${severity}">${esc(label)}</span><div>${text}${detail ? `<div class="muted">${esc(detail)}</div>` : ''}</div></li>`;
+}
+
+const stepsList = steps => `<ul class="lines">${steps.map(s =>
+  line(STEP[s.status], STEP_LABEL[s.status], `${s.area}: ${s.message}`)).join('')}</ul>`;
+
+function card(c) {
+  const run = c.run;
+  const needs = c.needs_you.length
+    ? `<h3>Needs you (${c.needs_you.length})</h3><ul class="lines">${c.needs_you.slice(0, 6).map(i =>
+        line(i.severity, URGENCY[i.severity], i.title, i.detail, i.link)).join('')}</ul>
+       ${c.needs_you.length > 6 ? `<p class="muted">${c.needs_you.length - 6} more in the <a href="/actions" style="color:var(--accent)">Action Center</a>.</p>` : ''}`
+    : '';
+  const finding = f => line(f.severity, f.new ? 'New' : URGENCY[f.severity], f.title, f.detail, f.link);
+  const found = run && run.findings.length
+    ? `<h3>What it found</h3><ul class="lines">${run.findings.slice(0, 4).map(finding).join('')}</ul>
+       ${run.findings.length > 4 ? `<details><summary class="muted">${run.findings.length - 4} more</summary><ul class="lines">${run.findings.slice(4).map(finding).join('')}</ul></details>` : ''}`
+    : '';
+  const missed = run ? run.steps.filter(s => s.status !== 'ok').length : 0;
+  return `<div class="card">
+    <div class="brief-head"><h2>${esc(c.name)}</h2>
+      ${c.status === 'paused' ? '<span class="tag warn">Paused</span>' : ''}
+      <span class="muted">${run ? `Checked ${esc(when(run.started_at))} · ${run.trigger === 'schedule' ? 'morning run' : 'run by hand'}` : 'Not checked yet'}</span>
+      <button class="ghost" data-run="${c.id}">Check now</button></div>
+    ${run ? `<p class="note">${esc(run.summary)}</p>${run.ai_note ? `<p class="muted">${esc(run.ai_note)}</p>` : ''}` : ''}
+    ${needs}${found}
+    ${run ? `<details style="margin-top:12px"><summary class="muted">What it did (${run.steps.length} step(s)${missed ? `, ${missed} not completed` : ''})</summary>${stepsList(run.steps)}</details>` : ''}
+  </div>`;
+}
+
+async function load() {
+  const [d, runs] = await Promise.all([api('/api/brief'), api('/api/agent/runs?limit=30')]);
+  const latest = d.clients.map(c => c.run).filter(Boolean);
+  document.getElementById('stats').innerHTML = [
+    [d.clients.length, 'Clients'],
+    [d.clients.reduce((n, c) => n + c.needs_you.length, 0), 'Items waiting for you'],
+    [latest.reduce((n, r) => n + r.findings.filter(f => f.new && f.severity !== 'low').length, 0), 'New findings in the last run'],
+    [latest.reduce((n, r) => n + r.drafted, 0), 'Drafts written in the last run'],
+  ].map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  document.getElementById('clients').innerHTML = d.clients.map(card).join('');
+  document.getElementById('schedule').checked = d.schedule_enabled;
+  document.getElementById('next-run').textContent = d.next_run_at ? `Next run: ${when(d.next_run_at)}` : 'The morning run is off.';
+  const ai = d.ai;
+  document.getElementById('ai-status').textContent = !ai.configured
+    ? 'No AI key is set up (Admin), so notes and drafts come from templates and the AI engines are not asked.'
+    : `AI: ${ai.provider} / ${ai.model}. ${ai.warning} ${ai.last_error ? 'Last AI call failed: ' + ai.last_error.error : ''}`;
+  document.getElementById('log').innerHTML = runs.length
+    ? '<tr><th>When</th><th>Client</th><th>Started by</th><th>Result</th></tr>' + runs.map(r => `
+      <tr><td>${esc(when(r.started_at))}</td><td>${esc(r.customer_name)}</td><td>${r.trigger === 'schedule' ? 'Morning run' : 'You'}</td>
+        <td><details><summary>${r.status === 'skipped' ? 'Skipped' : `${r.drafted} draft(s), ${r.findings.length} finding(s)`}</summary>${stepsList(r.steps)}</details></td></tr>`).join('')
+    : '<tr><td class="empty">The agent has not run yet.</td></tr>';
+  setRunning(d.running);
+}
+
+function setRunning(running) {
+  const button = document.getElementById('run-all');
+  button.disabled = running;
+  button.textContent = running ? 'The agent is working…' : 'Run the agent now';
+  document.querySelectorAll('[data-run]').forEach(b => { b.disabled = running; });
+  clearTimeout(polling);
+  if (running) polling = setTimeout(() => load().catch(e => toast(e.message, true)), 3000);
+}
+
+async function start(customerId) {
+  try {
+    await api('/api/agent/run', 'POST', customerId ? { customer_id: customerId } : {});
+    setRunning(true);
+  } catch (e) { toast(e.message, true); }
+}
+
+document.getElementById('run-all').onclick = () => start(null);
+document.getElementById('clients').onclick = ev => { if (ev.target.dataset.run) start(Number(ev.target.dataset.run)); };
+document.getElementById('schedule').onchange = async ev => {
+  try {
+    await api('/api/agent/schedule', 'PUT', { enabled: ev.target.checked });
+    await load();
+  } catch (e) { toast(e.message, true); }
+};
+load().catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

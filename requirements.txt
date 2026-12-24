@@ -5,6 +5,10 @@ langchain-core>=0.3.25
 langchain-openai>=0.2.14
 langchain-anthropic>=0.3.0
 langchain-google-genai>=2.0.7
+# Used directly for web search in AI visibility
+anthropic>=0.50
+openai>=1.70
+google-genai>=1.0
 
 # API & validation
 fastapi>=0.115.0

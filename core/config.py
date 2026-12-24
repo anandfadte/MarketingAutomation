@@ -47,7 +47,7 @@ class Settings(BaseSettings):
 
     # LLM Provider
     llm_provider: Literal["openai", "anthropic", "gemini", "none"] = "openai"
-    llm_model: str = "gpt-4o-mini"
+    llm_model: str = ""  # blank = the provider's current default (core/llm.py)
     openai_api_key: str = ""
     anthropic_api_key: str = ""
     google_api_key: str = ""
@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     # Scheduler
     weekly_digest_cron: str = "0 9 * * 1"
     tech_health_cron: str = "0 6 * * *"
+    agent_cron: str = "30 1 * * *"  # account manager agent, UTC (07:00 India time)
 
     # Optional Email (SMTP) for sending client weekly reports (F036)
     smtp_host: str = ""

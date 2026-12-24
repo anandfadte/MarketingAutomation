@@ -103,7 +103,7 @@ def _send_telegram_draft(customer_name: str, proposal: ReviewReplyProposal) -> i
         return None
 
 
-def process_customer_reviews(customer_id: int, customer_name: str) -> int:
+def process_customer_reviews(customer_id: int, customer_name: str, *, rep: dict | None = None) -> int:
     """
     Fetch unanswered reviews, draft LLM replies, create proposals, send to Telegram.
     Returns the number of new proposals created.
@@ -111,10 +111,12 @@ def process_customer_reviews(customer_id: int, customer_name: str) -> int:
     created = 0
     try:
         from core.reputation import build_reputation_data
-        rep = build_reputation_data(customer_id)
+        rep = rep or build_reputation_data(customer_id)
     except Exception as exc:
         logger.warning("Could not fetch reputation for customer %d: %s", customer_id, exc)
         return 0
+    from core.approval import already_drafted
+    drafted = {target for action, target in already_drafted(customer_id) if action == "review_reply"}
 
     with get_db() as db:
         for platform_key in ("trustpilot", "google"):
@@ -130,7 +132,7 @@ def process_customer_reviews(customer_id: int, customer_name: str) -> int:
                 review_id = str(review.get("id") or review.get("review_id") or "")
                 if not review_id:
                     continue
-                if _already_proposed(review_id, platform_key, customer_id, db):
+                if review_id in drafted or _already_proposed(review_id, platform_key, customer_id, db):
                     continue
 
                 draft = _draft_reply(

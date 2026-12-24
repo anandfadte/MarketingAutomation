@@ -335,4 +335,26 @@ class VisibilityAnswer(Base):
     cited: Mapped[bool] = mapped_column(Boolean, default=False)
     position: Mapped[int | None] = mapped_column(Integer, nullable=True)
     competitors: Mapped[list] = mapped_column(JSON, default=list)
+    web_search: Mapped[bool] = mapped_column(Boolean, default=False)  # the engine searched the web
+    sources: Mapped[list] = mapped_column(JSON, default=list)  # pages the engine cited
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class AgentRun(Base):
+    """One pass of the account manager agent over one client: what it did and what it found."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: str(uuid4()))
+    customer_id: Mapped[int] = mapped_column(Integer, ForeignKey("customers.id", ondelete="CASCADE"), index=True, nullable=False)
+    batch_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")  # schedule | manual
+    status: Mapped[str] = mapped_column(String(16), default="completed")  # completed | failed | skipped
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    findings: Mapped[list] = mapped_column(JSON, default=list)
+    drafted: Mapped[int] = mapped_column(Integer, default=0)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    ai_used: Mapped[bool] = mapped_column(Boolean, default=False)
+    ai_note: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

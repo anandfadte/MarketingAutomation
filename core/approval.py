@@ -7,7 +7,7 @@ approves, edits, or rejects each proposal via Telegram or the REST API.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from langgraph.types import interrupt
@@ -17,7 +17,7 @@ from core.audit_log import log_event
 from core.brand import block_message, check_draft
 from core.state import AgentState, Proposal, ProposalStatus
 from db.database import get_db
-from db.models import ClientWorkspace, Customer, CustomerIntegration, ProposalRecord
+from db.models import ClientWorkspace, Customer, CustomerIntegration, ProposalRecord, ReviewReplyProposal
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,37 @@ def _resolve_customer_name(customer_id: int) -> str:
     with get_db() as db:
         cust = db.get(Customer, customer_id)
         return cust.name if cust else f"Customer #{customer_id}"
+
+
+_STILL_OPEN = {"pending", "approved", "approved_manual"}
+REDRAFT_AFTER_DAYS = 30
+
+
+def already_drafted(customer_id: int) -> set[tuple[str, str]]:
+    """(action_type, target) pairs that must not be drafted again.
+
+    A page or file is left alone while a draft for it is open, and for 30 days after it was
+    decided. A review gets one reply draft, ever.
+    """
+    recent = datetime.now(timezone.utc) - timedelta(days=REDRAFT_AFTER_DAYS)
+    taken: set[tuple[str, str]] = set()
+    with get_db() as db:
+        for r in db.scalars(select(ProposalRecord).where(ProposalRecord.customer_id == customer_id)).all():
+            payload = r.payload or {}
+            if r.action_type == "review_reply":
+                if payload.get("review_id"):
+                    taken.add(("review_reply", str(payload["review_id"])))
+                continue
+            updated = r.updated_at or r.created_at
+            if updated and updated.tzinfo is None:
+                updated = updated.replace(tzinfo=timezone.utc)
+            if r.status in _STILL_OPEN or (r.status != "failed" and updated and updated >= recent):
+                target = payload.get("url") or payload.get("llms_txt_url")
+                if target:
+                    taken.add((r.action_type, str(target)))
+        for r in db.scalars(select(ReviewReplyProposal).where(ReviewReplyProposal.customer_id == customer_id)).all():
+            taken.add(("review_reply", str(r.review_id)))
+    return taken
 
 
 def persist_proposal(proposal: Proposal) -> Proposal:

@@ -23,7 +23,8 @@ SECRET_KEYS = {
 SCHEMA: dict[str, dict[str, Any]] = {
     # LLM
     "llm_provider":       {"default": "none",        "secret": False, "label": "LLM Provider"},
-    "llm_model":          {"default": "gpt-4o-mini",  "secret": False, "label": "LLM Model"},
+    "llm_model":          {"default": "",             "secret": False, "label": "LLM Model"},
+    "agent_schedule":     {"default": "on",           "secret": False, "label": "Morning agent run"},
     "openai_api_key":     {"default": "",             "secret": True,  "label": "OpenAI API Key"},
     "anthropic_api_key":  {"default": "",             "secret": True,  "label": "Anthropic API Key"},
     "google_api_key":     {"default": "",             "secret": True,  "label": "Google / Gemini API Key"},

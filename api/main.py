@@ -212,6 +212,14 @@ async def lifespan(app: FastAPI):
                 id="review_reply_check",
                 replace_existing=True,
             )
+            from core.account_manager import run_scheduled as run_account_manager
+            _scheduler.add_job(
+                run_account_manager,
+                CronTrigger.from_crontab(settings.agent_cron, timezone="UTC"),
+                id="account_manager",
+                replace_existing=True,
+                misfire_grace_time=3600,
+            )
             _scheduler.start()
             logger.info(
                 "APScheduler started (weekly digest cron: %s, daily outcome check: 0 7 * * *).",
@@ -758,8 +766,13 @@ def test_llm_connection() -> dict[str, Any]:
         t0 = time.time()
         resp = model.invoke([HumanMessage(content="Reply with the single word: pong")])
         latency_ms = int((time.time() - t0) * 1000)
-        return {"ok": True, "response": resp.content[:120], "latency_ms": latency_ms, **status}
+        from core.llm import clear_ai_error, response_text
+        clear_ai_error()
+        return {"ok": True, "response": response_text(resp.content)[:120], "latency_ms": latency_ms,
+                **{**status, "last_error": None}}
     except Exception as exc:
+        from core.llm import record_ai_error
+        record_ai_error(exc)
         return {"ok": False, "error": str(exc), **status}
 
 

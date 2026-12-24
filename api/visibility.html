@@ -49,7 +49,7 @@ async function load(id) {
     .map(t => `<button type="button" class="ghost" data-add="${esc(t)}" style="margin:0 6px 6px 0">+ ${esc(t)}</button>`).join('');
   document.getElementById('run').disabled = !d.engines.length;
   document.getElementById('engines').textContent = d.engines.length
-    ? `Will ask: ${d.engines.map(e => e.label + ' (' + e.model + ')').join(', ')}. API answers have no live web search and can differ from the consumer apps.`
+    ? `Will ask with live web search: ${d.engines.map(e => e.label + ' (' + e.model + ')').join(', ')}. Answers can differ from the consumer apps.`
     : 'No AI model key is set up (Admin). You can still paste answers below.';
   document.getElementById('p-engine').innerHTML = d.pasted_engines.map(e => `<option>${esc(e)}</option>`).join('');
   document.getElementById('rivals').innerHTML = s.competitors.length
@@ -57,9 +57,11 @@ async function load(id) {
     : '<p class="muted">Add competitor names under Brand Rules to see who is named instead.</p>';
   document.getElementById('answers').innerHTML = s.answers.length ? s.answers.map(a => `
     <tr><td><span class="tag ${a.mentioned ? 'good' : 'bad'}">${a.mentioned ? 'Named' : 'Not named'}</span></td>
-      <td><b>${esc(a.prompt)}</b><div class="muted">${esc(a.engine)} · ${a.source === 'pasted' ? 'pasted by hand' : 'asked automatically'} · ${esc(a.captured_at.slice(0, 10))}
+      <td><b>${esc(a.prompt)}</b><div class="muted">${esc(a.engine)} · ${a.source === 'pasted' ? 'pasted by hand' : a.web_search ? 'asked with web search' : 'asked without web search'} · ${esc(a.captured_at.slice(0, 10))}
         ${a.competitors.length ? ' · also named: ' + esc(a.competitors.join(', ')) : ''}</div>
-        <details><summary class="muted">Show answer</summary><pre>${esc(a.answer)}</pre></details></td></tr>`).join('')
+        <details><summary class="muted">Show answer</summary><pre>${esc(a.answer)}</pre></details>
+        ${a.sources.length ? `<details><summary class="muted">Pages it cited (${a.sources.length})</summary>${a.sources.filter(x => /^https?:\/\//i.test(x.url)).map(x =>
+          `<div class="url"><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a></div>`).join('')}</details>` : ''}</td></tr>`).join('')
     : '<tr><td class="empty">No answers yet.</td></tr>';
 }
 

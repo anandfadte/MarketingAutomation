@@ -28,7 +28,7 @@ from connectors.trustpilot import TrustpilotConnector
 from connectors.wordpress_cms import WordPressCMSConnector
 from core.ai_visibility import summary as visibility_summary
 from core.brand import brand_prompt
-from core.approval import is_client_paused, mark_proposal_executed
+from core.approval import already_drafted, is_client_paused, mark_proposal_executed
 from core.audit_log import log_event
 from core.config import get_settings
 from core.customers import build_customer_connectors, get_customer
@@ -525,6 +525,8 @@ class SEOVisibilityAgent:
                 candidates.append((score, page_url, sorted(rows, key=lambda r: r.get("impressions", 0), reverse=True)))
 
         candidates.sort(key=lambda c: c[0], reverse=True)
+        taken = already_drafted(customer_id)
+        candidates = [c for c in candidates if ("onpage_update", c[1]) not in taken]
         proposals: list[Proposal] = []
         crawled_pages = crawl_data.get("pages", {})
 
@@ -626,7 +628,9 @@ class SEOVisibilityAgent:
         """Draft approval-gated replies for unanswered negative or notable reviews."""
         proposals: list[Proposal] = []
         # Prioritize unanswered negative/notable reviews (<= 3 stars first, then notable 4-5 star)
-        unanswered = [r for r in reviews if not r.get("has_reply")]
+        taken = already_drafted(customer_id)
+        unanswered = [r for r in reviews if not r.get("has_reply")
+                      and ("review_reply", str(r.get("review_id"))) not in taken]
         unanswered.sort(key=lambda r: (int(r.get("rating", 5)), -len(r.get("comment", ""))))
 
         for rev in unanswered[:3]:
@@ -824,7 +828,7 @@ class SEOVisibilityAgent:
                         "category": "geo_missing_llms_txt",
                         "severity": "medium",
                         "url": llms_url,
-                        "summary": f"[GEO] Missing /llms.txt at {llms_url} — drafted proposed file for approval.",
+                        "summary": f"[GEO] Missing /llms.txt at {llms_url}.",
                         "mock": False,
                     }
                 )
@@ -889,6 +893,8 @@ class SEOVisibilityAgent:
             return []
 
         llms_url = geo_readiness.get("llms_txt_url") or f"{site_url.rstrip('/')}/llms.txt"
+        if ("llms_txt_publish", llms_url) in already_drafted(customer_id):
+            return []
         parsed = urlparse(site_url if "://" in site_url else f"https://{site_url}")
         host = parsed.netloc or customer_name
 
@@ -1244,37 +1250,39 @@ class SEOVisibilityAgent:
 
         # Stage approval-gated write proposals
         proposals: list[Proposal] = []
-        proposals.extend(
-            self.draft_onpage_proposals(
-                client_id=client_id,
-                thread_id=thread_id,
-                gsc_data=gsc_data,
-                crawl_data=crawl_data,
-                customer_id=customer_id,
-                customer_name=customer_name,
+        drafting = not params.get("skip_drafts")
+        if drafting:
+            proposals.extend(
+                self.draft_onpage_proposals(
+                    client_id=client_id,
+                    thread_id=thread_id,
+                    gsc_data=gsc_data,
+                    crawl_data=crawl_data,
+                    customer_id=customer_id,
+                    customer_name=customer_name,
+                )
             )
-        )
-        proposals.extend(
-            self.draft_review_reply_proposals(
-                client_id=client_id,
-                thread_id=thread_id,
-                reviews=all_reviews,
-                customer_id=customer_id,
-                customer_name=customer_name,
+            proposals.extend(
+                self.draft_review_reply_proposals(
+                    client_id=client_id,
+                    thread_id=thread_id,
+                    reviews=all_reviews,
+                    customer_id=customer_id,
+                    customer_name=customer_name,
+                )
             )
-        )
-        proposals.extend(
-            self.draft_llms_txt_proposal(
-                customer_id=customer_id,
-                customer_name=customer_name,
-                client_id=client_id,
-                thread_id=thread_id,
-                site_url=site_url,
-                geo_readiness=geo_readiness,
-                crawl_data=crawl_data,
-                gsc_data=gsc_data,
+            proposals.extend(
+                self.draft_llms_txt_proposal(
+                    customer_id=customer_id,
+                    customer_name=customer_name,
+                    client_id=client_id,
+                    thread_id=thread_id,
+                    site_url=site_url,
+                    geo_readiness=geo_readiness,
+                    crawl_data=crawl_data,
+                    gsc_data=gsc_data,
+                )
             )
-        )
 
         digest = self.format_weekly_digest(
             client_id=customer_name,

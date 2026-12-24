@@ -1,21 +1,25 @@
-"""Pages and API for the post-MVP features: audit, brand rules, action center, value ledger, AI visibility."""
+"""Pages and API for the post-MVP features: audit, brand rules, action center, value ledger, AI visibility, agent."""
 
 from __future__ import annotations
 
 import html
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from apscheduler.triggers.cron import CronTrigger
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 
-from core import action_center, ai_visibility, brand, impact
+from core import account_manager, action_center, ai_visibility, brand, impact
 from core.approval import get_proposal, mark_proposal_executed
 from core.audit_log import log_event
 from core.config import get_settings
-from core.customers import create_customer, get_customer
+from core.customers import create_customer, get_customer, list_customers
+from core.llm import llm_status
 from core.site_audit import CATEGORIES, AuditError, run_audit
 from core.state import ProposalStatus
 from db.database import get_db
@@ -38,7 +42,7 @@ def _customer(customer_id: int) -> dict[str, Any]:
 
 
 for _path, _file in (("/audit", "audit.html"), ("/actions", "actions.html"), ("/brand", "brand.html"),
-                     ("/impact", "impact.html"), ("/visibility", "visibility.html")):
+                     ("/impact", "impact.html"), ("/visibility", "visibility.html"), ("/brief", "brief.html")):
     router.add_api_route(_path, lambda f=_file: _page(f), methods=["GET"], include_in_schema=False,
                          response_class=HTMLResponse)
 
@@ -287,3 +291,52 @@ def paste_answer(customer_id: int, body: PastedAnswer) -> dict[str, Any]:
         return ai_visibility.record_pasted(customer_id, body.prompt, body.engine, body.answer)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+# ── Account manager agent ─────────────────────────────────────────────
+class AgentRunRequest(BaseModel):
+    customer_id: int | None = None
+
+
+class AgentSchedule(BaseModel):
+    enabled: bool
+
+
+def _next_run() -> str | None:
+    if not account_manager.schedule_enabled():
+        return None
+    try:
+        trigger = CronTrigger.from_crontab(get_settings().agent_cron, timezone="UTC")
+    except ValueError:
+        return None
+    when = trigger.get_next_fire_time(None, datetime.now(timezone.utc))
+    return when.isoformat() if when else None
+
+
+@router.get("/api/brief")
+def read_brief() -> dict[str, Any]:
+    status = llm_status()
+    return {**account_manager.brief(), "next_run_at": _next_run(),
+            "ai": {k: status[k] for k in ("configured", "provider", "model", "warning", "last_error")}}
+
+
+@router.post("/api/agent/run", status_code=202)
+def run_agent(body: AgentRunRequest, tasks: BackgroundTasks) -> dict[str, Any]:
+    """Start a run and return at once; the page asks /api/brief until it ends."""
+    ids = [_customer(body.customer_id)["id"]] if body.customer_id else [c["id"] for c in list_customers()]
+    if not account_manager.begin():
+        raise HTTPException(status_code=409, detail="The agent is already running.")
+    batch_id = str(uuid4())
+    tasks.add_task(account_manager.run_batch, ids, trigger="manual", batch_id=batch_id)
+    return {"batch_id": batch_id, "clients": len(ids)}
+
+
+@router.get("/api/agent/runs")
+def agent_runs(customer_id: int | None = None, limit: int = Query(30, ge=1, le=200)) -> list[dict[str, Any]]:
+    return account_manager.list_runs(customer_id, limit)
+
+
+@router.put("/api/agent/schedule")
+def agent_schedule(body: AgentSchedule) -> dict[str, Any]:
+    account_manager.set_schedule(body.enabled)
+    return {"schedule_enabled": account_manager.schedule_enabled(), "next_run_at": _next_run()}

@@ -199,8 +199,8 @@
           </div>
           <div class="field">
             <label for="llm_model">Model</label>
-            <input id="llm_model" type="text" placeholder="gpt-4o-mini" />
-            <div class="field-hint">OpenAI: gpt-4o-mini · gpt-4o &nbsp;|&nbsp; Anthropic: claude-3-5-sonnet-latest &nbsp;|&nbsp; Gemini: gemini-2.0-flash</div>
+            <input id="llm_model" type="text" placeholder="Leave blank for the default" />
+            <div class="field-hint">Leave blank to use the default. OpenAI: gpt-6-luna &nbsp;|&nbsp; Anthropic: claude-sonnet-5-6 · claude-haiku-5-5 &nbsp;|&nbsp; Gemini: gemini-3.8-flash</div>
           </div>
         </div>
       </div>
@@ -488,8 +488,11 @@
     setBadge('st-google_api_key', cfg.google_api_key_configured);
     const llmStatus = cfg._llm_status || {};
     if (llmStatus.configured) {
-      setBanner('llm', 'ok', `Connected — ${llmStatus.provider} / ${llmStatus.model} (source: ${llmStatus.source})`);
-      setDot('llm', 'ok');
+      const problem = llmStatus.last_error ? ` Last AI call failed: ${llmStatus.last_error.error}` : '';
+      const clean = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+      const note = clean(`${llmStatus.warning ? ' ' + llmStatus.warning : ''}${problem}`);
+      setBanner('llm', note ? 'warn' : 'ok', `Key saved — ${llmStatus.provider} / ${llmStatus.model} (source: ${llmStatus.source}).${note}`);
+      setDot('llm', note ? 'warn' : 'ok');
     } else if (cfg.llm_provider && cfg.llm_provider !== 'none') {
       setBanner('llm', 'warn', `Provider set to ${cfg.llm_provider} but API key not configured.`);
       setDot('llm', 'warn');
