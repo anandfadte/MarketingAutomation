@@ -45,15 +45,16 @@
 
     /* ── Header ── */
     header {
-      position: fixed;
-      top: 0; left: 0; right: 0;
-      height: var(--header-h);
+      position: sticky;
+      top: 0;
+      min-height: var(--header-h);
+      flex-wrap: wrap;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
-      padding: 0 20px;
-      gap: 16px;
+      padding: 8px 20px;
+      gap: 8px 16px;
       z-index: 50;
     }
     .header-brand {
@@ -93,7 +94,12 @@
     }
     .customer-picker select option { background: #111b30; }
     .header-spacer { flex: 1; }
-    .header-nav { display: flex; align-items: center; gap: 4px; }
+    @media (max-width: 700px) { header { position: static; } }
+    .header-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; }
+    .nav-more { position: relative; }
+    .nav-more > summary { list-style: none; cursor: pointer; }
+    .nav-more > summary::-webkit-details-marker { display: none; }
+    .nav-more-menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 170px; z-index: 80; display: flex; flex-direction: column; padding: 6px; background: var(--surface); border: 1px solid var(--border-light); border-radius: 10px; }
     .nav-link {
       display: flex; align-items: center; gap: 6px;
       color: var(--text-secondary); text-decoration: none;
@@ -115,7 +121,6 @@
     .btn-onboard:hover { background: var(--accent-hover); }
 
     /* ── Main layout ── */
-    .page-body { padding-top: var(--header-h); }
     main { max-width: 1360px; margin: 0 auto; padding: 24px 24px 60px; }
 
     /* ── Customer banner ── */
@@ -500,11 +505,16 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
       Overview
     </a>
-    <a href="/actions" class="nav-link">Action Center</a>
-    <a href="/audit" class="nav-link">Audit</a>
-    <a id="visibility-link" href="/visibility" class="nav-link">AI Visibility</a>
-    <a id="brand-link" href="/brand" class="nav-link">Brand Rules</a>
-    <a id="impact-link" href="/impact" class="nav-link">Value</a>
+    <details class="nav-more">
+      <summary class="nav-link">Tools &#9662;</summary>
+      <div class="nav-more-menu">
+        <a href="/actions" class="nav-link">Action Center</a>
+        <a href="/audit" class="nav-link">Audit</a>
+        <a id="visibility-link" href="/visibility" class="nav-link">AI Visibility</a>
+        <a id="brand-link" href="/brand" class="nav-link">Brand Rules</a>
+        <a id="impact-link" href="/impact" class="nav-link">Value</a>
+      </div>
+    </details>
     <a href="/admin" class="nav-link">Admin</a>
     <a href="/auth/logout" class="nav-link">Sign Out</a>
   </nav>
