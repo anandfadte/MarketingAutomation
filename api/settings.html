@@ -362,15 +362,15 @@
           <svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         </div>
         <div>
-          <h2>Phase Feature Flags</h2>
-          <p>Toggle which agents are live for this customer</p>
+          <h2>Agents and Features</h2>
+          <p>Choose what runs for this client. AI Visibility is under Tools and needs no switch.</p>
         </div>
       </div>
     </div>
     <div class="flag-grid">
       <label class="flag-item">
         <input id="flag-seo_live" type="checkbox" />
-        <span class="flag-label">SEO &amp; Visibility Live (Phase 1)</span>
+        <span class="flag-label">Run the SEO agent</span>
       </label>
       <label class="flag-item">
         <input id="flag-seo_provider_enabled" type="checkbox" />
@@ -378,23 +378,19 @@
       </label>
       <label class="flag-item">
         <input id="flag-wordpress_enabled" type="checkbox" />
-        <span class="flag-label">WordPress CMS Auto-Publish</span>
+        <span class="flag-label">Publish approved changes to WordPress</span>
       </label>
-      <label class="flag-item">
-        <input id="flag-geo_live" type="checkbox" />
-        <span class="flag-label">GEO / AI Visibility Live</span>
+      <label class="flag-item" style="opacity:0.55; cursor:default;">
+        <input type="checkbox" disabled />
+        <span class="flag-label">Google Ads (not built yet, demo only)</span>
       </label>
-      <label class="flag-item">
-        <input id="flag-google_ads_live" type="checkbox" />
-        <span class="flag-label">Google Ads Live (Phase 2)</span>
+      <label class="flag-item" style="opacity:0.55; cursor:default;">
+        <input type="checkbox" disabled />
+        <span class="flag-label">Meta Ads (not built yet, demo only)</span>
       </label>
-      <label class="flag-item">
-        <input id="flag-meta_ads_live" type="checkbox" />
-        <span class="flag-label">Meta Ads Live (Phase 3)</span>
-      </label>
-      <label class="flag-item">
-        <input id="flag-content_live" type="checkbox" />
-        <span class="flag-label">Content &amp; Email Live (Phase 5)</span>
+      <label class="flag-item" style="opacity:0.55; cursor:default;">
+        <input type="checkbox" disabled />
+        <span class="flag-label">Social &amp; Email (not built yet, demo only)</span>
       </label>
     </div>
   </div>
@@ -706,7 +702,7 @@
 <div id="toast" class="toast"></div>
 
 <script>
-  const FLAGS = ['seo_live', 'seo_provider_enabled', 'wordpress_enabled', 'geo_live', 'google_ads_live', 'meta_ads_live', 'content_live'];
+  const FLAGS = ['seo_live', 'seo_provider_enabled', 'wordpress_enabled'];
   const TEXT_FIELDS = [
     'gsc_site_url', 'ga4_property_id', 'google_client_id', 'seo_provider', 'seo_competitor_domains',
     'wordpress_base_url', 'wordpress_username', 'gbp_account_id', 'gbp_location_id',

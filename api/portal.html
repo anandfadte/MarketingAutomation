@@ -417,9 +417,7 @@
       const d = await api('/overview');
       if (!d) return;
       const FLAG_LABELS = {
-        seo_live: 'SEO', google_ads_live: 'Google Ads', meta_ads_live: 'Meta Ads',
-        content_live: 'Content Marketing', geo_live: 'GEO / AI Search',
-        seo_provider_enabled: 'SEO Provider', wordpress_enabled: 'WordPress',
+        seo_live: 'SEO', seo_provider_enabled: 'Competitor research', wordpress_enabled: 'Website publishing',
       };
       const active = [], inactive = [];
       for (const [k, label] of Object.entries(FLAG_LABELS)) {

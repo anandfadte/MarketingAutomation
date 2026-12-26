@@ -429,7 +429,7 @@
     tbody.innerHTML = historyRows.map(r => {
       const mockBadge = r.mock
         ? `<span class="badge badge-demo">Demo</span>`
-        : `<span class="badge badge-live">Live</span>`;
+        : `<span class="badge badge-live">Real data</span>`;
       const statusBadge = r.status
         ? `<span class="badge badge-status">${escapeHtml(r.status)}</span>`
         : '';
