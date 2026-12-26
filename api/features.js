@@ -1,7 +1,7 @@
 // Shared header, fetch helper and client picker for the feature pages.
 const APP_NAME = document.body.dataset.app;
 const PAGES = [['/', 'Dashboard'], ['/brief', 'Morning Brief'], ['/overview', 'Overview'], ['/actions', 'Action Center'], ['/audit', 'Audit'],
-  ['/visibility', 'AI Visibility'], ['/brand', 'Brand Rules'], ['/impact', 'Value'], ['/admin', 'Admin']];
+  ['/ads', 'Ads'], ['/visibility', 'AI Visibility'], ['/content', 'Content'], ['/brand', 'Brand Rules'], ['/impact', 'Value'], ['/admin', 'Admin']];
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 

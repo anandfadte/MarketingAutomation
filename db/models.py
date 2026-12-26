@@ -340,6 +340,26 @@ class VisibilityAnswer(Base):
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
 
 
+class AdsReport(Base):
+    """What one uploaded ad-platform export showed. The raw file is not kept."""
+
+    __tablename__ = "ads_reports"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: str(uuid4()))
+    customer_id: Mapped[int] = mapped_column(Integer, ForeignKey("customers.id", ondelete="CASCADE"), index=True, nullable=False)
+    platform: Mapped[str] = mapped_column(String(16))  # google | meta
+    kind: Mapped[str] = mapped_column(String(24))  # search_terms | campaigns | ad_sets | ads
+    filename: Mapped[str] = mapped_column(String(200), default="")
+    currency: Mapped[str] = mapped_column(String(8), default="")
+    period: Mapped[str] = mapped_column(String(80), default="")
+    is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
+    totals: Mapped[dict] = mapped_column(JSON, default=dict)
+    findings: Mapped[list] = mapped_column(JSON, default=list)
+    negatives: Mapped[list] = mapped_column(JSON, default=list)
+    winners: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
 class AgentRun(Base):
     """One pass of the account manager agent over one client: what it did and what it found."""
 

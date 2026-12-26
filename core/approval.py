@@ -171,6 +171,36 @@ def persist_proposal(proposal: Proposal) -> Proposal:
     return proposal
 
 
+def stage_proposal(p: Proposal) -> Proposal:
+    """Put a new proposal in the approval queue: save it, log it and send it to Telegram, once."""
+    if get_proposal(p.proposal_id) is not None:
+        return p
+    if not p.customer_name:
+        p.customer_name = _resolve_customer_name(p.customer_id)
+    persist_proposal(p)
+    log_event(
+        event_type="proposal_created",
+        customer_id=p.customer_id,
+        client_id=p.client_id,
+        agent_name=p.agent_name,
+        proposal_id=p.proposal_id,
+        thread_id=p.thread_id,
+        actor=p.agent_name,
+        summary=f"[{p.customer_name}] Proposed: {p.title}",
+        details={"action_type": p.action_type, "channel": p.channel},
+        before_metrics=p.before_state,
+        after_metrics=p.after_state,
+        mock=p.mock,
+    )
+    from connectors.telegram import TelegramApprovalConnector
+
+    msg_id = TelegramApprovalConnector().send_proposal_sync(p)
+    if msg_id is not None:
+        p.telegram_message_id = msg_id
+        persist_proposal(p)
+    return p
+
+
 def get_proposal(proposal_id: str) -> dict[str, Any] | None:
     """Fetch a single proposal dictionary by ID."""
     with get_db() as db:
@@ -333,9 +363,6 @@ def approval_gate_node(state: AgentState) -> dict[str, Any]:
     customer_name = state.get("customer_name") or _resolve_customer_name(customer_id)
     client_id = state.get("client_id") or str(customer_id)
 
-    from connectors.telegram import TelegramApprovalConnector
-
-    tg = TelegramApprovalConnector()
     pending_payloads: list[dict[str, Any]] = []
 
     for p_dict in raw_proposals:
@@ -348,27 +375,8 @@ def approval_gate_node(state: AgentState) -> dict[str, Any]:
                 "client_id": p_dict.get("client_id") or client_id,
             }
         )
-        # LangGraph replays nodes from the top on interrupt() resume; only persist, log, and notify once.
-        if get_proposal(p.proposal_id) is None:
-            persist_proposal(p)
-            log_event(
-                event_type="proposal_created",
-                customer_id=p.customer_id,
-                client_id=p.client_id,
-                agent_name=p.agent_name,
-                proposal_id=p.proposal_id,
-                thread_id=p.thread_id,
-                actor=p.agent_name,
-                summary=f"[{p.customer_name}] Proposed: {p.title}",
-                details={"action_type": p.action_type, "channel": p.channel},
-                before_metrics=p.before_state,
-                after_metrics=p.after_state,
-                mock=p.mock,
-            )
-            msg_id = tg.send_proposal_sync(p)
-            if msg_id is not None:
-                p.telegram_message_id = msg_id
-                persist_proposal(p)
+        # LangGraph replays nodes from the top on interrupt() resume; stage_proposal only acts once.
+        stage_proposal(p)
 
         pending_payloads.append(
             {

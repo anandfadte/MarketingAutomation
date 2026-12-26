@@ -222,11 +222,12 @@ def record_pasted(customer_id: int, prompt: str, engine: str, answer: str) -> di
     return _store(customer_id, prompt.strip(), engine, "pasted", answer.strip(), datetime.now(timezone.utc))
 
 
-def run_tracking(customer_id: int, *, ask: Callable[[dict[str, str], str], Any] = _ask) -> dict[str, Any]:
+def run_tracking(customer_id: int, *, ask: Callable[[dict[str, str], str], Any] = _ask,
+                 prompts: list[str] | None = None) -> dict[str, Any]:
     engines = configured_engines()
     if not engines:
         raise ValueError("No AI model key is set up. Add one in Admin, or paste answers below.")
-    prompts = [p["text"] for p in list_prompts(customer_id)]
+    prompts = prompts or [p["text"] for p in list_prompts(customer_id)]
     if not prompts:
         raise ValueError("Add at least one question first.")
 

@@ -174,6 +174,29 @@ class WordPressCMSConnector(BaseConnector):
                 data=payload,
             )
 
+    def create_draft_page(self, *, title: str, content: str, excerpt: str = "",
+                          transport: httpx.BaseTransport | None = None) -> WriteResult:
+        """Create a page as a draft, so a person still presses Publish in WordPress."""
+        try:
+            with httpx.Client(timeout=20.0, auth=self._auth(), transport=transport) as client:
+                resp = client.post(f"{self.base_url}/wp-json/wp/v2/pages",
+                                   json={"title": title, "content": content, "excerpt": excerpt, "status": "draft"})
+                resp.raise_for_status()
+                page = resp.json()
+            return WriteResult(
+                success=True, connector=self.connector_name, action_type="content_page_draft", mock=False,
+                external_id=str(page.get("id", "")),
+                message="Saved in WordPress as a draft page. Review and publish it there.",
+                data={"id": page.get("id"), "link": page.get("link", "")},
+            )
+        except Exception as exc:
+            logger.error("WordPress draft page failed: %s", exc)
+            return WriteResult(
+                success=False, connector=self.connector_name, action_type="content_page_draft", mock=False,
+                manual_required=True, message=f"WordPress did not accept the draft ({exc.__class__.__name__}). "
+                                              "Download the page from Content instead.",
+            )
+
     def _execute_llms_txt_publish(self, payload: dict[str, Any]) -> WriteResult:
         """Publish an approved /llms.txt file via WordPress REST plugin endpoint if available."""
         if not self.is_configured():

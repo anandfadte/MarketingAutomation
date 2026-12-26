@@ -21,7 +21,10 @@ RISKY_CLAIMS = (
 )
 
 # Fields that are addresses or settings, not words a reader will see.
-_SKIP_KEYS = {"url", "path", "platform", "rating", "status"}
+_SKIP_KEYS = {"url", "path", "platform", "rating", "status",
+              # search words and account names used inside the ad platform; no reader ever sees them
+              "negative_keywords", "keywords_to_add", "change"}
+UNCONFIRMED = "[CONFIRM"  # marks a fact a draft needs that nobody has supplied
 
 
 def get_profile(customer_id: int) -> dict[str, Any]:
@@ -79,6 +82,8 @@ def check_texts(texts: dict[str, str], profile: dict[str, Any]) -> dict[str, Any
         violations.append({"field": field, "rule": rule, "phrase": phrase, "severity": severity})
 
     for field, text in texts.items():
+        if UNCONFIRMED in text:
+            add(field, "Fact still to be filled in", "[CONFIRM]", "block")
         for phrase in profile.get("banned_phrases", []):
             if phrase_pattern(phrase).search(text):
                 add(field, "Banned phrase", phrase, "block")
@@ -105,6 +110,8 @@ def check_draft(customer_id: int, after_state: dict[str, Any] | None) -> dict[st
 
 
 def block_message(result: dict[str, Any]) -> str:
+    if all(v["phrase"] == "[CONFIRM]" for v in result["violations"] if v["severity"] == "block"):
+        return "Fill in the facts marked [CONFIRM], then approve."
     found = ", ".join(dict.fromkeys(f"'{v['phrase']}'" for v in result["violations"] if v["severity"] == "block"))
     return f"Brand guardrail: the draft uses {found}. Edit the text, then approve."
 

@@ -77,7 +77,15 @@ class TelegramApprovalConnector(BaseConnector):
         demo_tag = "[DEMO DATA] " if proposal.mock else ""
         title_esc = html.escape(proposal.title)
         summary_esc = html.escape(proposal.summary)
-        diff_esc = html.escape(proposal.to_diff_text())
+        diff = proposal.to_diff_text()
+        # A whole page or keyword list would overrun Telegram's limit and fail to send. Escaping makes
+        # text longer, so the limit is checked on the escaped form.
+        keep = len(diff)
+        while len(html.escape(diff[:keep])) > 2500:
+            keep -= 100
+        diff_esc = html.escape(diff[:keep].rstrip())
+        if keep < len(diff):
+            diff_esc += "\n… (open the dashboard to read all of it)"
 
         lines = [
             f"<b>[{cust_label}]</b> {demo_tag}{title_esc}",

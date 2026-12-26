@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from agents.orchestrator import resume_proposal_decision, run_agent_workflow
 from api.features import router as features_router
+from api.growth import router as growth_router
 from connectors.telegram import TelegramApprovalConnector
 from core.approval import ApprovalBlocked, ClientPaused, GuardrailBlocked, get_proposal, list_proposals, record_decision
 from core.ai_visibility import summary as visibility_summary
@@ -252,7 +253,7 @@ app = FastAPI(
 
 _PUBLIC_PATHS = {"/login", "/auth/login", "/auth/logout", "/webhooks/telegram", "/health", "/reports/shared", "/auth/google/connect", "/auth/google/callback",
                 "/portal/login", "/portal/auth/login", "/portal/auth/logout"}
-_HTML_ROUTES = {"/", "/settings", "/history", "/reports", "/reports/client", "/admin", "/insights"}
+_HTML_ROUTES = {"/", "/settings", "/history", "/reports", "/reports/client", "/admin", "/insights", "/ads", "/content"}
 
 
 def _extract_session_user(request: Request) -> str | None:
@@ -264,6 +265,7 @@ def _extract_session_user(request: Request) -> str | None:
 
 
 app.include_router(features_router)
+app.include_router(growth_router)
 
 
 @app.middleware("http")

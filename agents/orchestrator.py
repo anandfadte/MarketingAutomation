@@ -342,6 +342,12 @@ def _finish_without_checkpoint(thread_id: str, staged: list[dict[str, Any]]) -> 
         logger.info("Thread '%s' has nothing left to execute.", thread_id)
         return None
 
+    from core.ads_analysis import AGENT_NAME as ADS_ANALYST
+    from core.content_studio import AGENT_NAME as CONTENT_WRITER
+    from core.content_studio import execute_approved as execute_page
+    from core.manual_actions import execute_approved as execute_by_hand
+
+    direct = {ADS_ANALYST: execute_by_hand, CONTENT_WRITER: execute_page}  # staged without a workflow
     executors = {
         AgentRoute.SEO_VISIBILITY.value: _seo_agent.execute_approved,
         AgentRoute.GOOGLE_ADS.value: _google_ads_agent.execute_approved,
@@ -351,7 +357,7 @@ def _finish_without_checkpoint(thread_id: str, staged: list[dict[str, Any]]) -> 
     results: list[dict[str, Any]] = []
     for prop in approved:  # one at a time, so a failure is recorded against the right proposal
         try:
-            execute = executors[AGENT_ALIASES[prop["agent_name"]]]
+            execute = direct.get(prop["agent_name"]) or executors[AGENT_ALIASES[prop["agent_name"]]]
             outcome = execute({"customer_id": prop["customer_id"], "proposals": [prop]})
             results.extend(outcome.get("execution_results", []))
         except Exception as exc:

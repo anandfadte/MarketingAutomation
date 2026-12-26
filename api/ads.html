@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{APP_NAME}} — Ads</title>
+  <link rel="stylesheet" href="/assets/features.css" />
+  <style>
+    .drop{border:2px dashed var(--border-light);border-radius:14px;padding:26px;text-align:center;cursor:pointer}
+    .drop.over{border-color:var(--accent);background:rgba(75,127,255,.08)}
+    .drop b{display:block;font-size:15px;margin-bottom:4px}
+    .headline{font-size:22px;font-weight:700;margin:6px 0}
+    .headline em{font-style:normal;color:var(--bad)}
+    .bar{height:10px;border-radius:999px;background:var(--border);overflow:hidden;margin:8px 0 14px}
+    .bar i{display:block;height:100%;background:var(--bad)}
+    ul.lines{list-style:none}
+    ul.lines li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--border)}
+    ul.lines li .tag{flex:none;min-width:64px;text-align:center}
+    ul.lines li > div{flex:1;min-width:0}
+    h3{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:16px 0 4px}
+    .action{border:1px solid var(--border-light);border-radius:12px;padding:12px;margin-top:8px}
+    .action pre{max-height:140px;overflow:auto;background:var(--bg);border-radius:8px;padding:8px;margin:8px 0}
+    details summary{cursor:pointer}
+  </style>
+</head>
+<body data-app="{{APP_NAME}}">
+<header></header>
+<main>
+  <h1>Ads check</h1>
+  <p class="sub">Upload an export from Google Ads or Meta Ads Manager. See where money is going for nothing and what to change. Nothing is changed in the ad account.</p>
+  <div class="row" style="margin-bottom:16px"><select id="client" aria-label="Client"></select></div>
+  <div class="card">
+    <label class="drop" id="drop" for="file" style="margin:0">
+      <b>Drop a CSV export here, or click to choose</b>
+      <span class="muted">Google Ads: Search terms or Campaigns report. Meta: Ads Manager table export. Include Cost and Conversions (or Results).</span>
+      <input type="file" id="file" accept=".csv,.tsv,.txt" hidden />
+    </label>
+    <div class="row" style="margin-top:12px">
+      <label for="target" style="margin:0">Target cost per conversion (optional)</label>
+      <input id="target" type="number" min="0" step="any" style="width:130px" />
+    </div>
+    <div class="row" style="margin-top:12px">
+      <span class="muted">No export at hand?</span>
+      <button type="button" class="ghost" data-sample="google">Try a sample Google export</button>
+      <button type="button" class="ghost" data-sample="meta">Try a sample Meta export</button>
+    </div>
+  </div>
+  <div id="reports" aria-live="polite"></div>
+</main>
+<script src="/assets/features.js"></script>
+<script>
+let clientId;
+const SYMBOLS = { INR: '₹', USD: '$', EUR: '€', GBP: '£', AUD: 'A$', CAD: 'C$', SGD: 'S$' };
+const KIND = { search_terms: 'search terms', campaigns: 'campaigns', ad_sets: 'ad sets', ads: 'ads' };
+const SEVERITY = { high: 'Act now', medium: 'Worth it', low: 'Note' };
+const STATUS = { pending: 'Waiting for you', approved: 'Approved', approved_manual: 'Approved, not yet applied', executed: 'Done', rejected: 'Rejected', failed: 'Failed' };
+
+function money(value, currency) {
+  if (value === null || value === undefined) return '—';
+  const text = Number(value).toLocaleString(undefined, { maximumFractionDigits: value >= 100 ? 0 : 2 });
+  return SYMBOLS[currency] ? SYMBOLS[currency] + text : `${currency} ${text}`.trim();
+}
+
+function actionCard(a, report) {
+  const lines = Object.values(a.after_state).join('\n');
+  const approved = ['approved', 'approved_manual', 'executed'].includes(a.status);
+  return `<div class="action">
+    <div class="row"><b style="margin-right:auto">${esc(a.title)}</b>
+      <span class="tag ${a.status === 'executed' ? 'good' : a.status === 'pending' ? 'warn' : ''}">${esc(STATUS[a.status] || a.status)}</span></div>
+    <div class="muted" style="margin-top:4px">${esc(a.summary)}</div>
+    <pre>${esc(lines)}</pre>
+    ${a.message ? `<p class="muted" style="margin-bottom:8px">${esc(a.message)}</p>` : ''}
+    <div class="row">
+      ${a.status === 'pending' ? `<button data-decide="approve" data-id="${esc(a.proposal_id)}">Approve</button>
+        <button class="ghost" data-decide="reject" data-id="${esc(a.proposal_id)}">Reject</button>` : ''}
+      ${approved && a.action_type === 'ads_negative_keywords' ? `<a class="btn ghost" href="/api/ads/reports/${esc(report.id)}/negatives.csv">Download keyword file</a>` : ''}
+      ${a.status === 'approved_manual' ? `<button class="ghost" data-applied="${esc(a.proposal_id)}">Mark done</button>` : ''}
+    </div></div>`;
+}
+
+function reportCard(r, actions) {
+  const t = r.totals, c = r.currency;
+  const flagged = t.flagged_spend || 0;
+  const share = t.spend ? Math.min(100, Math.round(100 * flagged / t.spend)) : 0;
+  const mine = actions.filter(a => a.report_id === r.id).reverse();  // biggest waste first
+  const platform = r.platform === 'meta' ? 'Meta' : 'Google Ads';
+  const stats = [[money(t.spend, c), 'Spend in this export'], [t.conversions.toLocaleString(), r.platform === 'meta' ? 'Results' : 'Conversions'],
+    [money(t.cost_per_conversion, c), 'Cost per conversion'], [money(t.spend_without_conversions, c), 'Spent with no conversion'],
+    ...(t.return_on_spend ? [[t.return_on_spend + '×', 'Value returned per unit spent']] : [])];
+  return `<div class="card">
+    <div class="row"><h2 style="margin:0;margin-right:auto">${platform}: ${esc(KIND[r.kind] || r.kind)}</h2>
+      ${r.is_sample ? '<span class="tag warn">Sample data</span>' : '<span class="tag good">From your export</span>'}
+      <span class="muted">${esc(r.period || r.filename)}</span></div>
+    ${flagged ? `<div class="headline"><em>${esc(money(flagged, c))}</em> (${share}% of spend) is going to things that show no result</div>
+      <div class="bar" role="img" aria-label="${share}% of spend flagged"><i style="width:${share}%"></i></div>`
+      : '<div class="headline">No clearly wasted spend in this export</div>'}
+    <div class="stats">${stats.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('')}</div>
+    <h3>What it shows</h3>
+    <ul class="lines">${r.findings.map(f => `<li><span class="tag ${f.severity}">${SEVERITY[f.severity]}</span><div>${esc(f.title)}
+      ${f.detail ? `<div class="muted">${esc(f.detail)}</div>` : ''}</div></li>`).join('') || '<li><div class="muted">Nothing stands out.</div></li>'}</ul>
+    ${mine.length ? `<h3>Actions for your approval</h3>${mine.map(a => actionCard(a, r)).join('')}` : ''}
+    ${r.winners && r.winners.length ? `<h3>Searches that convert: win them without paying too</h3><ul class="lines">${r.winners.slice(0, 5).map(w =>
+      `<li><div>${esc(w.term)}<div class="muted">${w.conversions} conversion(s) at ${esc(money(w.cpa, c))} each</div></div>
+       <button class="ghost" data-page="${esc(w.term)}">Write a page for this</button></li>`).join('')}</ul>` : ''}
+    ${r.negatives && r.negatives.length ? `<details style="margin-top:12px"><summary class="muted">All ${r.negatives.length} flagged search terms</summary>
+      <div class="table-wrap"><table><tr><th>Search term</th><th>Why</th><th>Clicks</th><th>Cost</th></tr>${r.negatives.map(n =>
+        `<tr><td>${esc(n.term)}</td><td>${esc(n.reason)}</td><td>${n.clicks}</td><td>${esc(money(n.cost, c))}</td></tr>`).join('')}</table></div></details>` : ''}
+  </div>`;
+}
+
+async function load(id) {
+  clientId = id;
+  const d = await api(`/api/customers/${id}/ads`);
+  document.getElementById('reports').innerHTML = d.reports.map(r => reportCard(r, d.actions)).join('')
+    || '<div class="card empty">No export analysed yet for this client.</div>';
+}
+
+async function send(url, body) {
+  try {
+    const r = await api(url, 'POST', body);
+    toast(`Analysed. ${r.proposals_staged} action(s) are waiting for your approval.`);
+    await load(clientId);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function upload(file) {
+  if (!file) return;
+  if (file.size > 5_000_000) return toast('The file is too large. Export a shorter date range.', true);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // Google Ads "Excel .csv" downloads are UTF-16.
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8';
+  const target = parseFloat(document.getElementById('target').value);
+  await send(`/api/customers/${clientId}/ads/exports`,
+    { text: new TextDecoder(encoding).decode(bytes), filename: file.name, target_cpa: target > 0 ? target : null });
+}
+
+const drop = document.getElementById('drop'), picker = document.getElementById('file');
+picker.onchange = () => { upload(picker.files[0]); picker.value = ''; };
+drop.ondragover = ev => { ev.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = ev => { ev.preventDefault(); drop.classList.remove('over'); upload(ev.dataTransfer.files[0]); };
+document.querySelectorAll('[data-sample]').forEach(b => { b.onclick = () => send(`/api/customers/${clientId}/ads/sample`, { platform: b.dataset.sample }); });
+
+document.getElementById('reports').onclick = async ev => {
+  const { decide, id, applied, page } = ev.target.dataset;
+  if (!decide && !applied && !page) return;
+  ev.target.disabled = true;
+  try {
+    if (decide) await api(`/proposals/${id}/decide`, 'POST', { decision: decide, actor: 'dashboard_user' });
+    if (applied) await api(`/proposals/${applied}/mark-applied`, 'POST');
+    if (page) {
+      ev.target.textContent = 'Writing…';
+      await api(`/api/customers/${clientId}/content/drafts`, 'POST', { question: page, source: 'ad_search' });
+      location.href = `/content?customer_id=${clientId}`;
+      return;
+    }
+    await load(clientId);
+  } catch (e) { toast(e.message, true); await load(clientId); }
+};
+clientPicker('client', load).catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

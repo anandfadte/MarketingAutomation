@@ -20,6 +20,7 @@ DEFAULT_MINUTES = {
     "social_post_draft": 30,
     "nurture_email_draft": 60,
     "ads_change": 20,
+    "content_page_draft": 90,
     "report": 30,
     "other": 20,
 }
@@ -29,7 +30,8 @@ LABELS = {
     "review_reply": "Review replies",
     "social_post_draft": "Social posts",
     "nurture_email_draft": "Emails",
-    "ads_change": "Ad budget changes",
+    "ads_change": "Ad account changes",
+    "content_page_draft": "Pages written for buyer questions",
     "report": "Performance digests",
     "other": "Other actions",
 }
@@ -58,7 +60,7 @@ def save_assumptions(minutes: dict[str, float], hourly_rate: float | None, curre
 def _kind(action_type: str) -> str:
     if action_type in DEFAULT_MINUTES:
         return action_type
-    return "ads_change" if "budget" in action_type or "bid" in action_type else "other"
+    return "ads_change" if action_type.startswith("ads_") or "budget" in action_type or "bid" in action_type else "other"
 
 
 def _iso(value: datetime | None) -> str | None:

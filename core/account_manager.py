@@ -18,7 +18,7 @@ import httpx
 from bs4 import BeautifulSoup
 from sqlalchemy import desc, select
 
-from core import ai_visibility
+from core import ads_analysis, ai_visibility, content_studio
 from core.action_center import build_action_queue
 from core.agency_config import get_agency_config, set_agency_config
 from core.approval import is_client_paused
@@ -38,6 +38,8 @@ SEO_EVERY_HOURS = 20
 VISIBILITY_EVERY_DAYS = 6
 MAX_WAITING = 10  # no new SEO drafts while this many already wait for a decision
 MAX_VERIFY = 5
+MAX_PAGES_WAITING = 3
+STALE_EXPORT_DAYS = 14
 NOT_FOR_THE_BRIEF = {"quiet", "setup"}
 SEVERITY = {"high": 0, "medium": 1, "low": 2}
 
@@ -211,6 +213,47 @@ def _visibility_findings(run: _Run, link: str) -> None:
              f"Named in {rate}% of {summary['answers_counted']} tracked AI answers", "", link)
 
 
+# ── Ads ───────────────────────────────────────────────────────────────
+def _check_ads(run: _Run) -> None:
+    """Reads what the agency uploaded. With no export there is nothing to report, so no step is logged."""
+    reports = ads_analysis.latest_reports(run.cid, include_sample=False)
+    if not reports:
+        return
+    link = f"/ads?customer_id={run.cid}"
+    for report in reports:
+        platform = "Meta" if report["platform"] == "meta" else "Google Ads"
+        flagged = report["totals"].get("flagged_spend") or 0
+        if flagged:
+            run.find(f"ads:waste:{report['id']}", "Ads", "high",
+                     f"{ads_analysis.money(flagged, report['currency'])} of {platform} spend shows no result",
+                     f"From the {report['kind'].replace('_', ' ')} export {report['period']}".strip(), link)
+    newest = max(_aware(datetime.fromisoformat(r["created_at"])) for r in reports)
+    age = (_now() - newest).days
+    if age >= STALE_EXPORT_DAYS:
+        run.find(f"ads:stale:{newest.date()}", "Ads", "medium", f"The ad figures are {age} days old",
+                 "Upload a fresh export so the advice stays current.", link)
+    run.step("Ads", "ok", f"Read {len(reports)} uploaded ad report(s); the newest is {age} day(s) old.")
+
+
+# ── Pages for the gaps ────────────────────────────────────────────────
+def _draft_content(run: _Run, transport: httpx.BaseTransport | None, resolver: Callable[[str], list[str]]) -> None:
+    """One new page draft a run, for the worst AI search gap, while few are already waiting."""
+    if run.paused("content") or not llm_status()["configured"]:
+        return
+    items = content_studio.opportunities(run.cid)
+    waiting = sum(1 for i in items if i["draft"] and i["draft"]["status"] == "pending")
+    todo = [i for i in items if i["source"] == "ai_search" and not i["draft"] and not i["sample"]]
+    if not todo or waiting >= MAX_PAGES_WAITING:
+        return
+    question = todo[0]["question"]
+    content_studio.draft_page(run.cid, question, "ai_search", require_ai=True, transport=transport, resolver=resolver)
+    run.drafted += 1
+    run.step("Content", "ok", f"Drafted a page for “{question}” for your approval.")
+    run.find(f"content:draft:{question.lower()}", "Content", "medium",
+             f"A page is drafted for “{question}”", "Check the facts, then approve it.",
+             f"/content?customer_id={run.cid}")
+
+
 # ── Reviews ───────────────────────────────────────────────────────────
 def _check_reviews(run: _Run) -> None:
     from agents.review_reply_agent import process_customer_reviews
@@ -366,6 +409,8 @@ def run_client(customer_id: int, *, trigger: str = "manual", batch_id: str = "",
         for area, check in (("Reviews", lambda: _check_reviews(run)),
                             ("SEO", lambda: _check_seo(run, workflow)),
                             ("AI search", lambda: _check_ai_search(run, ask)),
+                            ("Ads", lambda: _check_ads(run)),
+                            ("Content", lambda: _draft_content(run, transport, resolver)),
                             ("Changes", lambda: _check_changes(run, transport, resolver))):
             try:
                 check()
