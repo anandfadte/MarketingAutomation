@@ -1,8 +1,8 @@
-"""Ad diagnosis from a real Google Ads or Meta Ads Manager export.
+"""Ad diagnosis from Google Ads or Meta Ads figures, uploaded as a file or pulled from the platform.
 
-No API access is needed: the agency downloads a CSV and uploads it. Everything here is ordinary,
-repeatable arithmetic on the rows in the file, so each finding can be checked against the export.
-Nothing is changed in any ad account: an approved action is applied by a person.
+Everything here is ordinary, repeatable arithmetic on the rows, so each finding can be checked
+against the ad platform. Nothing is changed in any ad account: an approved action is applied by
+a person.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from datetime import datetime, timedelta, timezone
 from statistics import median
 from typing import Any
 
@@ -176,8 +177,11 @@ def _quoted(name: str) -> str:
 
 
 def analyse(parsed: dict[str, Any], *, brand_terms: list[str] | None = None,
-            target_cpa: float | None = None) -> dict[str, Any]:
-    """Findings, proposed actions and headline figures for one export."""
+            target_cpa: float | None = None, handled: dict[str, set[str]] | None = None) -> dict[str, Any]:
+    """Findings, proposed actions and headline figures for one export.
+
+    ``handled`` holds search terms already approved or rejected, so they are not proposed again.
+    """
     rows, currency, kind = parsed["rows"], parsed["currency"], parsed["kind"]
     fmt = lambda amount: money(amount, currency)  # noqa: E731
     spend = sum(r["cost"] for r in rows)
@@ -207,7 +211,7 @@ def analyse(parsed: dict[str, Any], *, brand_terms: list[str] | None = None,
 
     if kind == "search_terms":
         _search_terms(rows, brand_terms or [], benchmark, bool(conversions), fmt, totals, findings, actions,
-                      negatives, winners)
+                      negatives, winners, handled or {})
     else:
         _ad_rows(parsed, rows, benchmark, benchmark_name, bool(conversions), fmt, totals, findings, actions)
 
@@ -219,7 +223,8 @@ def analyse(parsed: dict[str, Any], *, brand_terms: list[str] | None = None,
 
 
 def _search_terms(rows: list[dict[str, Any]], brand_terms: list[str], benchmark: float | None, converts: bool,
-                  fmt, totals: dict, findings: list, actions: list, negatives: list, winners: list) -> None:
+                  fmt, totals: dict, findings: list, actions: list, negatives: list, winners: list,
+                  handled: dict[str, set[str]]) -> None:
     brand = [phrase_pattern(t) for t in brand_terms if t]
     junk = [(word, phrase_pattern(word)) for word in NOT_BUYING]
     wasted: list[tuple[dict[str, Any], str]] = []
@@ -253,14 +258,20 @@ def _search_terms(rows: list[dict[str, Any]], brand_terms: list[str], benchmark:
             " The export has no Campaign column; add it and upload again to get a file ready for Google Ads Editor."
         findings.append(_finding("high", f"{fmt(total)} went to {len(wasted)} searches that are unlikely to buy",
                                  f"Biggest: {top}.{no_campaign}", total))
-        unique = list(dict.fromkeys(n["term"] for n in negatives))
-        actions.append({
-            "action_type": "ads_negative_keywords",
-            "title": f"Block {len(unique)} wasted search terms ({fmt(total)} with no conversion)",
-            "summary": f"Add them as exact negative keywords. Biggest: {top}.",
-            "after": {"negative_keywords": "\n".join(f"[{t}]" for t in unique)},
-        })
-    new_terms = [w for w in winners if not w["added"]]
+        done = handled.get("ads_negative_keywords", set())
+        open_rows = [n for n in negatives if n["term"].lower() not in done]
+        unique = list(dict.fromkeys(n["term"] for n in open_rows))
+        if unique:
+            open_total = sum(n["cost"] for n in open_rows)
+            biggest = ", ".join(f"{_quoted(n['term'])} ({fmt(n['cost'])})" for n in open_rows[:3])
+            actions.append({
+                "action_type": "ads_negative_keywords",
+                "title": f"Block {len(unique)} wasted search terms ({fmt(open_total)} with no conversion)",
+                "summary": f"Add them as exact negative keywords. Biggest: {biggest}.",
+                "after": {"negative_keywords": "\n".join(f"[{t}]" for t in unique)},
+            })
+    new_terms = [w for w in winners
+                 if not w["added"] and w["term"].lower() not in handled.get("ads_add_keywords", set())]
     if winners:
         best = winners[0]
         findings.append(_finding(
@@ -367,6 +378,7 @@ def _to_dict(row: AdsReport, *, full: bool = True) -> dict[str, Any]:
     data = {
         "id": row.id, "customer_id": row.customer_id, "platform": row.platform, "kind": row.kind,
         "filename": row.filename, "currency": row.currency, "period": row.period, "is_sample": row.is_sample,
+        "source": row.source or "upload",
         "totals": row.totals or {}, "findings": row.findings or [],
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
@@ -376,52 +388,124 @@ def _to_dict(row: AdsReport, *, full: bool = True) -> dict[str, Any]:
     return data
 
 
-def _withdraw_older(customer_id: int, platform: str, kind: str) -> None:
-    """Waiting actions from an earlier export of the same report are replaced, not stacked."""
+def _withdraw(proposal_id: str) -> None:
     from core.approval import ProposalAlreadyDecided, record_decision
 
+    try:
+        record_decision(proposal_id=proposal_id, decision="reject", actor="system",
+                        notes="Replaced by newer figures.")
+    except ProposalAlreadyDecided:
+        pass
+
+
+def _withdraw_older(customer_id: int, platform: str, kind: str) -> None:
+    """Waiting actions from an earlier export of the same report are replaced, not stacked."""
     with get_db() as db:
         waiting = [p.proposal_id for p in db.scalars(select(ProposalRecord).where(
             ProposalRecord.customer_id == customer_id, ProposalRecord.agent_name == AGENT_NAME,
             ProposalRecord.status == "pending")).all()
             if (p.payload or {}).get("platform") == platform and (p.payload or {}).get("kind") == kind]
     for proposal_id in waiting:
-        try:
-            record_decision(proposal_id=proposal_id, decision="reject", actor="system",
-                            notes="Replaced by a newer export.")
-        except ProposalAlreadyDecided:
-            pass
+        _withdraw(proposal_id)
+
+
+def _action_key(action_type: str, title: str, after: dict[str, Any]) -> tuple:
+    """Two proposals ask for the same thing when they list the same terms, or make the same named change."""
+    if action_type in ("ads_negative_keywords", "ads_add_keywords"):
+        return action_type, frozenset(line.strip("[] ").lower() for v in after.values() for line in str(v).splitlines())
+    return action_type, title
+
+
+def _history(customer_id: int, platform: str) -> tuple[dict[str, set[str]], set[tuple]]:
+    """What a person has already decided: search terms for good, other changes for 30 days."""
+    handled: dict[str, set[str]] = {}
+    recent: set[tuple] = set()
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    with get_db() as db:
+        rows = db.scalars(select(ProposalRecord).where(
+            ProposalRecord.customer_id == customer_id, ProposalRecord.agent_name == AGENT_NAME,
+            ProposalRecord.status != "pending", ProposalRecord.mock.is_not(True))).all()
+        for row in rows:
+            # Rows the system itself withdrew were never decided by anyone.
+            if (row.payload or {}).get("platform") != platform or row.decided_by == "system":
+                continue
+            key = _action_key(row.action_type, row.title, row.after_state or {})
+            if row.action_type in ("ads_negative_keywords", "ads_add_keywords"):
+                handled.setdefault(row.action_type, set()).update(key[1])
+            elif row.updated_at and row.updated_at.replace(tzinfo=row.updated_at.tzinfo or timezone.utc) > since:
+                recent.add(key)
+    return handled, recent
+
+
+def _keep_waiting(customer_id: int, platform: str, kind: str, actions: list[dict[str, Any]],
+                  report_id: str) -> list[dict[str, Any]]:
+    """A pull runs every day: what is already waiting and still true stays, the rest is withdrawn.
+
+    Returns the actions that still need a new proposal.
+    """
+    wanted = {_action_key(a["action_type"], a["title"], a["after"]): a for a in actions}
+    stale: list[str] = []
+    with get_db() as db:
+        for row in db.scalars(select(ProposalRecord).where(
+                ProposalRecord.customer_id == customer_id, ProposalRecord.agent_name == AGENT_NAME,
+                ProposalRecord.status == "pending")).all():
+            payload = row.payload or {}
+            if payload.get("platform") != platform or payload.get("kind") != kind:
+                continue
+            if not row.mock and wanted.pop(_action_key(row.action_type, row.title, row.after_state or {}), None):
+                row.payload = {**payload, "report_id": report_id}
+            else:
+                stale.append(row.proposal_id)
+    for proposal_id in stale:
+        _withdraw(proposal_id)
+    return list(wanted.values())
 
 
 def import_export(customer_id: int, text: str, *, filename: str = "", target_cpa: float | None = None,
                   is_sample: bool = False) -> dict[str, Any]:
-    """Analyse one export, keep the report and put its actions in the approval queue."""
+    """Analyse one uploaded export, keep the report and put its actions in the approval queue."""
+    return import_parsed(customer_id, parse_export(text), filename=filename, target_cpa=target_cpa,
+                         is_sample=is_sample)
+
+
+def import_parsed(customer_id: int, parsed: dict[str, Any], *, filename: str = "", target_cpa: float | None = None,
+                  is_sample: bool = False, source: str = "upload") -> dict[str, Any]:
+    """The same for rows from any source: ``source`` is "upload" for a file or "api" for a pull."""
     from core.approval import stage_proposal
 
-    parsed = parse_export(text)
-    result = analyse(parsed, brand_terms=_brand_terms(customer_id), target_cpa=target_cpa)
-    _withdraw_older(customer_id, parsed["platform"], parsed["kind"])
+    platform, kind = parsed["platform"], parsed["kind"]
+    live = source == "api"
+    handled, recent = _history(customer_id, platform) if live else ({}, set())
+    result = analyse(parsed, brand_terms=_brand_terms(customer_id), target_cpa=target_cpa, handled=handled)
+    actions = [a for a in result["actions"] if _action_key(a["action_type"], a["title"], a["after"]) not in recent]
+    if not live:
+        _withdraw_older(customer_id, platform, kind)
     with get_db() as db:
-        row = AdsReport(customer_id=customer_id, platform=parsed["platform"], kind=parsed["kind"],
+        row = AdsReport(customer_id=customer_id, platform=platform, kind=kind, source=source,
                         filename=filename[:200], currency=parsed["currency"][:8], period=parsed["period"][:80],
                         is_sample=is_sample, totals=result["totals"], findings=result["findings"],
                         negatives=result["negatives"], winners=result["winners"])
         db.add(row)
         db.flush()
         report = _to_dict(row)
+    if live:
+        actions = _keep_waiting(customer_id, platform, kind, actions, report["id"])
 
-    channel = f"{parsed['platform']}_ads"
-    source = "Sample data" if is_sample else f"Export {filename or 'upload'}" + (f", {parsed['period']}" if parsed["period"] else "")
-    for number, action in enumerate(result["actions"], 1):
+    channel = f"{platform}_ads"
+    if is_sample:
+        origin = "Sample data"
+    else:
+        origin = f"Google Ads account {filename}" if live else f"Export {filename or 'upload'}"
+        origin += f", {parsed['period']}" if parsed["period"] else ""
+    for number, action in enumerate(actions, 1):
         stage_proposal(Proposal(
             customer_id=customer_id, thread_id=f"ads-{report['id']}-{number}", client_id=f"customer-{customer_id}",
             agent_name=AGENT_NAME, channel=channel, action_type=action["action_type"], title=action["title"],
-            summary=action["summary"], rationale=source, after_state=action["after"], confidence=0.8,
-            payload={"report_id": report["id"], "platform": parsed["platform"], "kind": parsed["kind"],
-                     **action["after"]},
+            summary=action["summary"], rationale=origin, after_state=action["after"], confidence=0.8,
+            payload={"report_id": report["id"], "platform": platform, "kind": kind, **action["after"]},
             mock=is_sample,
         ))
-    return {**report, "proposals_staged": len(result["actions"])}
+    return {**report, "proposals_staged": len(actions)}
 
 
 def get_report(report_id: str) -> dict[str, Any] | None:

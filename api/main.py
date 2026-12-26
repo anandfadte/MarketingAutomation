@@ -25,6 +25,7 @@ from agents.orchestrator import resume_proposal_decision, run_agent_workflow
 from api.features import router as features_router
 from api.growth import router as growth_router
 from connectors.telegram import TelegramApprovalConnector
+from core import google_ads_sync
 from core.approval import ApprovalBlocked, ClientPaused, GuardrailBlocked, get_proposal, list_proposals, record_decision
 from core.ai_visibility import summary as visibility_summary
 from core.brand import check_draft
@@ -251,7 +252,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-_PUBLIC_PATHS = {"/login", "/auth/login", "/auth/logout", "/webhooks/telegram", "/health", "/reports/shared", "/auth/google/connect", "/auth/google/callback",
+_PUBLIC_PATHS = {"/login", "/auth/login", "/auth/logout", "/webhooks/telegram", "/health", "/reports/shared", "/auth/google/callback",
                 "/portal/login", "/portal/auth/login", "/portal/auth/logout"}
 _HTML_ROUTES = {"/", "/settings", "/history", "/reports", "/reports/client", "/admin", "/insights", "/ads", "/content"}
 
@@ -481,14 +482,15 @@ _GOOGLE_SCOPES = " ".join([
     "https://www.googleapis.com/auth/analytics.readonly",
 ])
 
-def _make_google_state(customer_id: int) -> str:
+def _make_google_state(customer_id: int, purpose: str = "") -> str:
     ts = str(int(time.time()))
-    msg = f"{customer_id}:{ts}"
+    msg = f"{purpose}{customer_id}:{ts}"
     secret = (get_settings().auth_secret_key or "marketing-automation-state").encode()
     sig = hmac.new(secret, msg.encode(), hashlib.sha256).hexdigest()[:20]
     return base64.urlsafe_b64encode(f"{msg}:{sig}".encode()).decode()
 
-def _verify_google_state(state: str) -> int | None:
+def _verify_google_state(state: str) -> tuple[str, int] | None:
+    """('' for Search Console or 'ads', customer id), or None for a forged or old state."""
     try:
         decoded = base64.urlsafe_b64decode(state.encode()).decode()
         customer_id_str, ts_str, sig = decoded.rsplit(":", 2)
@@ -499,9 +501,69 @@ def _verify_google_state(state: str) -> int | None:
             return None
         if abs(int(time.time()) - int(ts_str)) > 600:  # 10-minute window
             return None
-        return int(customer_id_str)
+        purpose = "ads" if customer_id_str.startswith("ads") else ""
+        return purpose, int(customer_id_str.removeprefix("ads"))
     except Exception:
         return None
+
+
+def _google_redirect_uri(request: Request) -> str:
+    """Google accepts only https outside this computer. Behind a proxy the app sees plain http."""
+    base = str(request.base_url).rstrip("/")
+    if request.url.hostname not in ("localhost", "127.0.0.1", "testserver"):
+        base = "https://" + base.split("://", 1)[1]
+    return base + "/auth/google/callback"
+
+
+def _google_consent(client_id: str, redirect_uri: str, scope: str, state: str) -> RedirectResponse:
+    return RedirectResponse("https://accounts.google.com/o/oauth2/auth?" + urlencode({
+        "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": scope,
+        "state": state, "access_type": "offline", "prompt": "consent",
+    }), status_code=302)
+
+
+@app.get("/auth/google-ads/connect", include_in_schema=False)
+def google_ads_connect(customer_id: int, request: Request) -> RedirectResponse:
+    """One sign-in for the agency; each client then picks its own ad account on the Ads page."""
+    from core.agency_config import get_agency_config
+
+    client_id = get_agency_config("google_oauth_client_id")
+    if not client_id or not get_agency_config("google_oauth_client_secret"):
+        return RedirectResponse(f"/ads?customer_id={customer_id}&google_ads=no_app", status_code=302)
+    return _google_consent(client_id, _google_redirect_uri(request), google_ads_sync.SCOPE,
+                           _make_google_state(customer_id, "ads"))
+
+
+def _finish_google_ads(request: Request, customer_id: int, code: str | None, error: str | None) -> RedirectResponse:
+    from core.agency_config import get_agency_config
+
+    def back(outcome: str) -> RedirectResponse:
+        return RedirectResponse(f"/ads?customer_id={customer_id}&google_ads={outcome}", status_code=302)
+
+    # The signed state could only come from the protected connect route; the session is checked as well.
+    if get_settings().auth_enabled and not _extract_session_user(request):
+        return RedirectResponse("/login?next=/ads", status_code=302)
+    if error or not code:
+        return back("cancelled")
+    import requests as http_requests
+
+    try:
+        tokens = http_requests.post("https://oauth2.googleapis.com/token", data={
+            "code": code, "client_id": get_agency_config("google_oauth_client_id"),
+            "client_secret": get_agency_config("google_oauth_client_secret"),
+            "redirect_uri": _google_redirect_uri(request), "grant_type": "authorization_code",
+        }, timeout=10).json()
+    except Exception as exc:
+        logger.warning("Google Ads token exchange failed: %s", exc)
+        return back("failed")
+    if tokens.get("scope") and google_ads_sync.SCOPE not in tokens["scope"].split():
+        return back("no_permission")
+    if not tokens.get("refresh_token"):
+        return back("failed")
+    google_ads_sync.save_connection(tokens["refresh_token"])
+    log_event(event_type="google_ads_connected", customer_id=customer_id, client_id=f"customer-{customer_id}",
+              agent_name="system", actor="agency_admin", summary="Google Ads connected for the agency.", details={})
+    return back("connected")
 
 
 @app.get("/auth/google/connect", include_in_schema=False)
@@ -514,17 +576,7 @@ def google_oauth_connect(customer_id: int, request: Request) -> RedirectResponse
             f"/settings?customer_id={customer_id}&google_error=no_client_id",
             status_code=302,
         )
-    redirect_uri = str(request.base_url).rstrip("/") + "/auth/google/callback"
-    params = {
-        "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "response_type": "code",
-        "scope": _GOOGLE_SCOPES,
-        "state": _make_google_state(customer_id),
-        "access_type": "offline",
-        "prompt": "consent",
-    }
-    return RedirectResponse("https://accounts.google.com/o/oauth2/auth?" + urlencode(params), status_code=302)
+    return _google_consent(client_id, _google_redirect_uri(request), _GOOGLE_SCOPES, _make_google_state(customer_id))
 
 
 @app.get("/auth/google/callback", include_in_schema=False)
@@ -539,16 +591,18 @@ def google_oauth_callback(
     from core.agency_config import get_agency_config
     from core.customers import update_customer_integrations
 
+    verified = _verify_google_state(state) if state else None
+    if verified and verified[0] == "ads":
+        return _finish_google_ads(request, verified[1], code, error)
     if error or not code or not state:
-        return RedirectResponse(f"/settings?google_error={error or 'cancelled'}", status_code=302)
-
-    customer_id = _verify_google_state(state)
-    if customer_id is None:
+        return RedirectResponse(f"/settings?google_error={quote(error or 'cancelled')}", status_code=302)
+    if verified is None:
         return RedirectResponse("/settings?google_error=invalid_state", status_code=302)
+    customer_id = verified[1]
 
     client_id = get_agency_config("google_oauth_client_id")
     client_secret = get_agency_config("google_oauth_client_secret")
-    redirect_uri = str(request.base_url).rstrip("/") + "/auth/google/callback"
+    redirect_uri = _google_redirect_uri(request)
 
     try:
         resp = http_requests.post(

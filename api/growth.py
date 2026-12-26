@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
 from api.features import _customer, _page
-from core import ads_analysis, ai_visibility, content_studio
+from core import ads_analysis, ai_visibility, content_studio, google_ads_sync
 from core.approval import get_proposal, is_client_paused, list_proposals
 
 router = APIRouter()
@@ -51,16 +51,54 @@ def try_sample(customer_id: int, body: SampleRequest) -> dict[str, Any]:
                    filename=f"sample-{body.platform}.csv", is_sample=True)
 
 
+class AdAccountChoice(BaseModel):
+    account_id: str = Field(default="", max_length=20)
+
+
+def _google(call):
+    try:
+        return call()
+    except google_ads_sync.GoogleAdsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/api/google-ads/accounts")
+def google_ads_accounts() -> list[dict[str, str]]:
+    return _google(google_ads_sync.accounts)
+
+
+@router.put("/api/customers/{customer_id}/google-ads/account")
+def choose_google_ads_account(customer_id: int, body: AdAccountChoice) -> dict[str, str]:
+    _customer(customer_id)
+    return _google(lambda: google_ads_sync.choose_account(customer_id, body.account_id))
+
+
+@router.post("/api/customers/{customer_id}/google-ads/sync")
+def pull_google_ads(customer_id: int) -> dict[str, Any]:
+    _customer(customer_id)
+    if is_client_paused(f"customer-{customer_id}", "google_ads", customer_id=customer_id):
+        raise HTTPException(status_code=409, detail="This client or ad channel is paused.")
+    return _google(lambda: google_ads_sync.sync(customer_id))
+
+
+@router.delete("/api/google-ads/connection")
+def disconnect_google_ads() -> dict[str, bool]:
+    google_ads_sync.disconnect()
+    return {"connected": False}
+
+
 @router.get("/api/customers/{customer_id}/ads")
 def read_ads(customer_id: int) -> dict[str, Any]:
     _customer(customer_id)
     actions = [
         {k: p[k] for k in ("proposal_id", "title", "summary", "status", "mock", "action_type", "after_state")}
-        | {"report_id": p["payload"].get("report_id"),
+        | {"report_id": p["payload"].get("report_id"), "platform": p["payload"].get("platform"),
+           "kind": p["payload"].get("kind"),
            "message": (p["execution_result"] or {}).get("message", "")}
         for p in list_proposals(customer_id=customer_id, agent_name=ads_analysis.AGENT_NAME, limit=100)
     ]
-    return {"reports": ads_analysis.latest_reports(customer_id), "actions": actions}
+    return {"reports": ads_analysis.latest_reports(customer_id), "actions": actions,
+            "google_ads": google_ads_sync.status(customer_id)}
 
 
 @router.get("/api/ads/reports/{report_id}/negatives.csv")

@@ -18,7 +18,7 @@ import httpx
 from bs4 import BeautifulSoup
 from sqlalchemy import desc, select
 
-from core import ads_analysis, ai_visibility, content_studio
+from core import ads_analysis, ai_visibility, content_studio, google_ads_sync
 from core.action_center import build_action_queue
 from core.agency_config import get_agency_config, set_agency_config
 from core.approval import is_client_paused
@@ -215,24 +215,37 @@ def _visibility_findings(run: _Run, link: str) -> None:
 
 # ── Ads ───────────────────────────────────────────────────────────────
 def _check_ads(run: _Run) -> None:
-    """Reads what the agency uploaded. With no export there is nothing to report, so no step is logged."""
+    """Pulls a connected Google Ads account, then reports what the newest figures show.
+
+    With nothing connected and nothing uploaded there is nothing to say, so no step is logged.
+    """
+    link = f"/ads?customer_id={run.cid}"
+    if google_ads_sync.connected() and google_ads_sync.account_for(run.cid) and not run.paused("google_ads"):
+        try:
+            pulled = google_ads_sync.sync(run.cid)
+            run.drafted += pulled["new_actions"]
+            run.step("Ads", "ok", f"Pulled Google Ads account {pulled['account']}: {pulled['new_actions']} new action(s).")
+        except google_ads_sync.GoogleAdsError as exc:
+            run.step("Ads", "failed", str(exc))
+            run.find("ads:connection", "Ads", "high", "Google Ads could not be read", str(exc), link)
     reports = ads_analysis.latest_reports(run.cid, include_sample=False)
     if not reports:
         return
-    link = f"/ads?customer_id={run.cid}"
     for report in reports:
         platform = "Meta" if report["platform"] == "meta" else "Google Ads"
         flagged = report["totals"].get("flagged_spend") or 0
         if flagged:
-            run.find(f"ads:waste:{report['id']}", "Ads", "high",
+            # Keyed by the amount, so a daily pull that shows the same waste is not announced as new.
+            origin = "Google Ads" if report["source"] == "api" else "the upload"
+            run.find(f"ads:waste:{platform}:{report['kind']}:{round(flagged)}", "Ads", "high",
                      f"{ads_analysis.money(flagged, report['currency'])} of {platform} spend shows no result",
-                     f"From the {report['kind'].replace('_', ' ')} export {report['period']}".strip(), link)
+                     f"{report['kind'].replace('_', ' ').capitalize()} from {origin}, {report['period']}".strip(" ,"), link)
     newest = max(_aware(datetime.fromisoformat(r["created_at"])) for r in reports)
     age = (_now() - newest).days
     if age >= STALE_EXPORT_DAYS:
         run.find(f"ads:stale:{newest.date()}", "Ads", "medium", f"The ad figures are {age} days old",
-                 "Upload a fresh export so the advice stays current.", link)
-    run.step("Ads", "ok", f"Read {len(reports)} uploaded ad report(s); the newest is {age} day(s) old.")
+                 "Pull the account again or upload a fresh export so the advice stays current.", link)
+    run.step("Ads", "ok", f"Read {len(reports)} ad report(s); the newest is {age} day(s) old.")
 
 
 # ── Pages for the gaps ────────────────────────────────────────────────

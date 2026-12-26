@@ -17,6 +17,7 @@ SECRET_KEYS = {
     "semrush_api_key",
     "ahrefs_api_key",
     "google_oauth_client_secret",
+    "google_ads_refresh_token",
 }
 
 # All recognised agency config keys with their defaults and labels
@@ -46,6 +47,9 @@ SCHEMA: dict[str, dict[str, Any]] = {
     # Google OAuth app (agency-wide; connects each customer's Google account)
     "google_oauth_client_id":     {"default": "", "secret": False, "label": "Google OAuth Client ID"},
     "google_oauth_client_secret": {"default": "", "secret": True,  "label": "Google OAuth Client Secret"},
+    # Google Ads: one agency sign-in that can see every client account
+    "google_ads_refresh_token":   {"default": "", "secret": True,  "label": "Google Ads connection"},
+    "google_ads_connected_at":    {"default": "", "secret": False, "label": "Google Ads connected at"},
     # Branding
     "app_name":           {"default": "",             "secret": False, "label": "Application Name"},
     "agency_name":        {"default": "",             "secret": False, "label": "Agency Name"},

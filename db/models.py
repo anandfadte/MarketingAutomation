@@ -341,7 +341,7 @@ class VisibilityAnswer(Base):
 
 
 class AdsReport(Base):
-    """What one uploaded ad-platform export showed. The raw file is not kept."""
+    """What one uploaded export, or one pull from the platform, showed. The raw rows are not kept."""
 
     __tablename__ = "ads_reports"
 
@@ -353,6 +353,7 @@ class AdsReport(Base):
     currency: Mapped[str] = mapped_column(String(8), default="")
     period: Mapped[str] = mapped_column(String(80), default="")
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(16), default="upload")  # upload | api
     totals: Mapped[dict] = mapped_column(JSON, default=dict)
     findings: Mapped[list] = mapped_column(JSON, default=list)
     negatives: Mapped[list] = mapped_column(JSON, default=list)

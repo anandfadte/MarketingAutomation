@@ -21,15 +21,18 @@
     .action{border:1px solid var(--border-light);border-radius:12px;padding:12px;margin-top:8px}
     .action pre{max-height:140px;overflow:auto;background:var(--bg);border-radius:8px;padding:8px;margin:8px 0}
     details summary{cursor:pointer}
+    #google select{max-width:100%;min-width:0}
   </style>
 </head>
 <body data-app="{{APP_NAME}}">
 <header></header>
 <main>
   <h1>Ads check</h1>
-  <p class="sub">Upload an export from Google Ads or Meta Ads Manager. See where money is going for nothing and what to change. Nothing is changed in the ad account.</p>
+  <p class="sub">Connect Google Ads, or upload an export from Google Ads or Meta Ads Manager. See where money is going for nothing and what to change. Nothing is changed in the ad account.</p>
   <div class="row" style="margin-bottom:16px"><select id="client" aria-label="Client"></select></div>
+  <div class="card" id="google" aria-live="polite"></div>
   <div class="card">
+    <h2>Or upload a file</h2>
     <label class="drop" id="drop" for="file" style="margin:0">
       <b>Drop a CSV export here, or click to choose</b>
       <span class="muted">Google Ads: Search terms or Campaigns report. Meta: Ads Manager table export. Include Cost and Conversions (or Results).</span>
@@ -63,6 +66,7 @@ function money(value, currency) {
 
 function actionCard(a, report) {
   const lines = Object.values(a.after_state).join('\n');
+  const file = a.report_id || report.id;
   const approved = ['approved', 'approved_manual', 'executed'].includes(a.status);
   return `<div class="action">
     <div class="row"><b style="margin-right:auto">${esc(a.title)}</b>
@@ -73,7 +77,7 @@ function actionCard(a, report) {
     <div class="row">
       ${a.status === 'pending' ? `<button data-decide="approve" data-id="${esc(a.proposal_id)}">Approve</button>
         <button class="ghost" data-decide="reject" data-id="${esc(a.proposal_id)}">Reject</button>` : ''}
-      ${approved && a.action_type === 'ads_negative_keywords' ? `<a class="btn ghost" href="/api/ads/reports/${esc(report.id)}/negatives.csv">Download keyword file</a>` : ''}
+      ${approved && a.action_type === 'ads_negative_keywords' ? `<a class="btn ghost" href="/api/ads/reports/${esc(file)}/negatives.csv">Download keyword file</a>` : ''}
       ${a.status === 'approved_manual' ? `<button class="ghost" data-applied="${esc(a.proposal_id)}">Mark done</button>` : ''}
     </div></div>`;
 }
@@ -82,18 +86,21 @@ function reportCard(r, actions) {
   const t = r.totals, c = r.currency;
   const flagged = t.flagged_spend || 0;
   const share = t.spend ? Math.min(100, Math.round(100 * flagged / t.spend)) : 0;
-  const mine = actions.filter(a => a.report_id === r.id).reverse();  // biggest waste first
+  // This report's actions, plus earlier approved ones not yet applied in the ad platform. Biggest waste first.
+  const mine = actions.filter(a => a.report_id === r.id
+    || (a.status === 'approved_manual' && a.platform === r.platform && a.kind === r.kind)).reverse();
   const platform = r.platform === 'meta' ? 'Meta' : 'Google Ads';
-  const stats = [[money(t.spend, c), 'Spend in this export'], [t.conversions.toLocaleString(), r.platform === 'meta' ? 'Results' : 'Conversions'],
+  const stats = [[money(t.spend, c), 'Spend'], [t.conversions.toLocaleString(), r.platform === 'meta' ? 'Results' : 'Conversions'],
     [money(t.cost_per_conversion, c), 'Cost per conversion'], [money(t.spend_without_conversions, c), 'Spent with no conversion'],
     ...(t.return_on_spend ? [[t.return_on_spend + '×', 'Value returned per unit spent']] : [])];
   return `<div class="card">
     <div class="row"><h2 style="margin:0;margin-right:auto">${platform}: ${esc(KIND[r.kind] || r.kind)}</h2>
-      ${r.is_sample ? '<span class="tag warn">Sample data</span>' : '<span class="tag good">From your export</span>'}
+      ${r.is_sample ? '<span class="tag warn">Sample data</span>'
+        : `<span class="tag good">${r.source === 'api' ? 'From Google Ads' : 'From your export'}</span>`}
       <span class="muted">${esc(r.period || r.filename)}</span></div>
     ${flagged ? `<div class="headline"><em>${esc(money(flagged, c))}</em> (${share}% of spend) is going to things that show no result</div>
       <div class="bar" role="img" aria-label="${share}% of spend flagged"><i style="width:${share}%"></i></div>`
-      : '<div class="headline">No clearly wasted spend in this export</div>'}
+      : '<div class="headline">No clearly wasted spend</div>'}
     <div class="stats">${stats.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${l}</span></div>`).join('')}</div>
     <h3>What it shows</h3>
     <ul class="lines">${r.findings.map(f => `<li><span class="tag ${f.severity}">${SEVERITY[f.severity]}</span><div>${esc(f.title)}
@@ -108,11 +115,75 @@ function reportCard(r, actions) {
   </div>`;
 }
 
+const OUTCOME = {
+  connected: ['Google Ads connected. Now choose this client\'s ad account.'],
+  cancelled: ['The Google sign-in was cancelled.', true],
+  no_permission: ['Google Ads permission was not ticked on the Google screen. Connect again and allow it.', true],
+  failed: ['Google did not complete the connection. Check the Client ID and Secret in Admin and try again.', true],
+  no_app: ['Add the Google Client ID and Secret in Admin → Google OAuth first.', true],
+};
+
+async function googleCard(id, g) {
+  const box = document.getElementById('google');
+  const head = tag => `<div class="row"><h2 style="margin:0;margin-right:auto">Google Ads</h2>${tag}</div>`;
+  if (!g.app_ready) {
+    box.innerHTML = head('<span class="tag">Not set up</span>')
+      + '<p class="muted">First add your Google Client ID and Secret in <a href="/admin">Admin → Google OAuth</a>.</p>';
+    return;
+  }
+  const connect = `/auth/google-ads/connect?customer_id=${id}`;
+  if (!g.connected) {
+    box.innerHTML = head('<span class="tag">Not connected</span>')
+      + `<p class="muted">Sign in once for the agency. Campaigns and search terms are then pulled every morning. Read only.</p>
+         <div class="row" style="margin-top:10px"><a class="btn" href="${connect}">Connect Google Ads</a></div>`;
+    return;
+  }
+  box.innerHTML = head('<span class="tag good">Connected</span>') + '<p class="muted">Loading ad accounts…</p>';
+  let accounts = [], problem = '';
+  try { accounts = await api('/api/google-ads/accounts'); } catch (e) { problem = e.message; }
+  if (id !== clientId) return;
+  const known = accounts.some(a => a.id === g.account_id);
+  box.innerHTML = head('<span class="tag good">Connected</span>')
+    + (problem ? `<p class="muted" style="color:var(--bad)">${esc(problem)}</p>` : '')
+    + `<div class="row" style="margin-top:10px"><label for="account" style="margin:0">This client's ad account</label>
+        <select id="account"><option value="">Choose an account</option>
+          ${g.account_id && !known ? `<option value="${esc(g.account_id)}" selected>${esc(g.account_id)} (not visible to this login)</option>` : ''}
+          ${accounts.map(a => `<option value="${esc(a.id)}" ${a.id === g.account_id ? 'selected' : ''}>${esc(a.name)} · ${esc(a.id)} ${esc(a.currency)}</option>`).join('')}
+        </select>
+        <button type="button" id="pull" ${g.account_id ? '' : 'disabled'}>Pull data now</button></div>
+      <p class="muted" style="margin-top:8px">${g.last_synced ? 'Last pulled ' + esc(new Date(/Z|[+-]\d\d:\d\d$/.test(g.last_synced) ? g.last_synced : g.last_synced + 'Z').toLocaleString()) + '. ' : ''}Pulled every morning with the agent. Read only.</p>
+      <div class="row" style="margin-top:8px"><a href="${connect}" class="muted">Sign in again</a>
+        <button type="button" class="ghost" id="disconnect">Disconnect</button></div>`;
+  document.getElementById('account').onchange = async ev => {
+    try {
+      await api(`/api/customers/${id}/google-ads/account`, 'PUT', { account_id: ev.target.value });
+      toast(ev.target.value ? 'Account saved for this client.' : 'Account removed from this client.');
+      await load(id);
+      if (ev.target.value) document.getElementById('pull')?.focus();
+    } catch (e) { toast(e.message, true); await load(id); }
+  };
+  document.getElementById('pull').onclick = async ev => {
+    ev.target.disabled = true;
+    ev.target.textContent = 'Pulling…';
+    try {
+      const r = await api(`/api/customers/${id}/google-ads/sync`, 'POST');
+      toast(r.message);
+    } catch (e) { toast(e.message, true); }
+    await load(id);
+  };
+  document.getElementById('disconnect').onclick = async () => {
+    if (!confirm('Disconnect Google Ads for the whole agency? No client will be pulled until you connect again.')) return;
+    try { await api('/api/google-ads/connection', 'DELETE'); } catch (e) { toast(e.message, true); }
+    await load(id);
+  };
+}
+
 async function load(id) {
   clientId = id;
   const d = await api(`/api/customers/${id}/ads`);
+  googleCard(id, d.google_ads).catch(e => toast(e.message, true));
   document.getElementById('reports').innerHTML = d.reports.map(r => reportCard(r, d.actions)).join('')
-    || '<div class="card empty">No export analysed yet for this client.</div>';
+    || '<div class="card empty">Nothing analysed yet for this client.</div>';
 }
 
 async function send(url, body) {
@@ -157,7 +228,14 @@ document.getElementById('reports').onclick = async ev => {
     await load(clientId);
   } catch (e) { toast(e.message, true); await load(clientId); }
 };
-clientPicker('client', load).catch(e => toast(e.message, true));
+const outcome = OUTCOME[new URLSearchParams(location.search).get('google_ads')];
+clientPicker('client', load).then(() => {
+  if (!outcome) return;
+  toast(outcome[0], outcome[1]);
+  const url = new URL(location.href);
+  url.searchParams.delete('google_ads');
+  history.replaceState({}, '', url);
+}).catch(e => toast(e.message, true));
 </script>
 </body>
 </html>

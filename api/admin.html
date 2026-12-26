@@ -351,7 +351,7 @@
     <!-- ── Google OAuth Section ── -->
     <div id="section-google-oauth" class="section">
       <div class="section-title">Google OAuth App</div>
-      <div class="section-desc">Create one Google OAuth 2.0 app in <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--accent);">Google Cloud Console</a> for the whole agency. Enable the Search Console API and Analytics API. Set the authorised redirect URI to <code id="google-redirect-uri" style="background:rgba(255,255,255,0.05);padding:2px 6px;border-radius:4px;font-size:12px;">https://your-domain/auth/google/callback</code>. Then each customer's Google account is connected from Customer Settings.</div>
+      <div class="section-desc">Create one Google OAuth 2.0 app in <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--accent);">Google Cloud Console</a> for the whole agency. Enable the Search Console API, the Analytics API and, for ad data, the Google Ads API (then apply for Explorer access on its Overview page). Set the authorised redirect URI to <code id="google-redirect-uri" style="background:rgba(255,255,255,0.05);padding:2px 6px;border-radius:4px;font-size:12px;">https://your-domain/auth/google/callback</code>. Search Console is then connected from Customer Settings, and Google Ads once for the agency on the Ads page.</div>
       <div id="google-oauth-banner" class="status-banner banner-off">
         <span class="banner-icon">○</span> No Google OAuth app configured — customers cannot connect via OAuth.
       </div>

@@ -627,9 +627,9 @@
         <span id="badge-gads" class="badge badge-demo">Upload an export</span>
       </div>
       <h3>Google Ads Agent</h3>
-      <p class="agent-desc">Upload a search terms or campaign export to find wasted spend and what to block. Not connected to your account directly.</p>
+      <p class="agent-desc">Connect Google Ads to pull campaigns and search terms every morning, or upload an export. Finds wasted spend and what to block. Changes nothing in the account.</p>
       <div class="agent-actions">
-        <button class="btn-primary btn-sm" onclick="openPage('/ads')">Check an Export</button>
+        <button class="btn-primary btn-sm" onclick="openPage('/ads')">Open Google Ads</button>
         <button class="btn-secondary btn-sm" onclick="runAgent('/agents/google-ads/run')">Run Demo</button>
       </div>
     </div>
@@ -901,7 +901,7 @@
   async function loadAdSummary(customerId) {
     const value = document.getElementById('kpi-ad-waste'), sub = document.getElementById('kpi-ad-waste-sub');
     const badges = { google: document.getElementById('badge-gads'), meta: document.getElementById('badge-meta') };
-    value.textContent = '—'; sub.textContent = 'no ad export yet';
+    value.textContent = '—'; sub.textContent = 'no ad figures yet';
     for (const el of Object.values(badges)) { el.className = 'badge badge-demo'; el.textContent = 'Upload an export'; }
     const data = await fetch(`/api/customers/${customerId}/ads`).then(r => r.ok ? r.json() : null);
     if (!data || customerId !== activeCustomerId) return;
@@ -911,6 +911,10 @@
       badges[report.platform].className = 'badge badge-live';
       badges[report.platform].textContent = 'From your export';
     }
+    const google = data.google_ads;
+    badges.google.textContent = google.connected && google.account_id ? 'Connected'
+      : real.some(r => r.platform === 'google') ? 'From your export' : 'Not connected';
+    if (google.connected && google.account_id) badges.google.className = 'badge badge-live';
     if (!shown.length) return;
     // Search terms and campaigns cover the same money, so only the largest figure per platform is counted.
     const byPlatform = {};
@@ -919,7 +923,7 @@
     const currency = shown[0].currency;
     const symbol = { INR: '₹', USD: '$', EUR: '€', GBP: '£' }[currency] || (currency ? currency + ' ' : '');
     value.textContent = symbol + Math.round(total).toLocaleString();
-    sub.textContent = real.length ? 'shows no result in your exports' : 'sample data, not this client';
+    sub.textContent = real.length ? 'shows no result' : 'sample data, not this client';
   }
 
   // Google Ads, Meta and Content have no live connection; their badges follow uploads instead.
